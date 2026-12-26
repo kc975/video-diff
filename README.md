@@ -109,8 +109,17 @@ video-diff old.mp4 out/video.mp4 --page
 | | A black block that flickers |
 | | Scenes that went almost black |
 | | Sound that is very quiet, or loud enough to distort |
+| | Sound that is at least 6 dB louder or quieter than before |
 
 If the picture changed and nothing it can see explains why, it says so and shows you the biggest changes, because a person can spot things this can't. It does that next to a sound problem too.
+
+It does the same for what you hear:
+
+```text
+👀 The sound changed: it comes 0.4s later than before. No problem was found automatically, so listen to it once.
+```
+
+That means other music, another voice, or the same sound at another time. Saving the same sound again as another file, such as AAC or MP3, is not a change. Neither is turning it up or down a little.
 
 ### When the length changed
 
@@ -143,7 +152,7 @@ For any other agent, add a line to its instructions file: "After changing video 
 | `status` | Meaning | Exit code |
 |---|---|---|
 | `ok` | No problem and no visible change was found | 0 |
-| `changed` | The picture or the length changed. Someone should look at the `moments`, which have a time for each video | 0 |
+| `changed` | The picture, the sound or the length changed. Someone should look at the `moments`, which have a time for each video, and listen if `audio` says so | 0 |
 | `warn` | A new warning | 0 |
 | `fail` | A new failure | 1 |
 | `first_run` | There was no old video, so the new one was only checked on its own | 0 |
@@ -292,7 +301,11 @@ jobs:
 ## Honest limits
 
 - **It finds technical breakage, not wrong content.** A wrong caption, the wrong clip or text that runs off the screen passes. When the picture changed you get before/after pictures from up to three scenes, and you have to look at them. Small changes, such as a line of small text, may be missed. So "Nothing got worse" does not prove that nothing changed.
-- **It doesn't compare what you hear.** It notices sound that is missing, silent, very quiet or too loud. It does not notice the wrong music or a changed voice.
+- **It hears that the sound is different, not whether it is right.** So other music never fails the check. It compares how the sound is spread from low to high, not words or tunes:
+  - **False alarms:** none in 1,238 tries with 146 sounds (music, voices, ringtones and noise), each saved again in 7 to 15 ways, such as AAC, MP3, Opus and one channel. The limits were adjusted on 27 of those sounds, and the other 119 were new to it. Strong effects, such as a lot of extra bass or squeezing loud and quiet parts together, can count as other sound.
+  - **What it can miss:** a change shorter than about half a second, quiet music that is gone from under a louder voice, a steady hum or noise that only moved, and one short word that the same voice says in another way.
+  - **If the length changed,** only the loudness is compared.
+  - **Both channels are mixed into one,** so it does not notice if only the left or right one is lost.
 - **A different length does not fail,** unless the new video is suddenly under 3 seconds long.
 - **Lining up scenes after a length change can go wrong.** It found all 26 known changes in 29 test pairs cut together from real renders, without a false alarm. But its limits were adjusted on those same videos, so expect mistakes on yours. Watch the video once, because:
   - Anything shorter than half a second, such as a flash, counts as part of a transition and is not reported.
@@ -307,12 +320,13 @@ jobs:
 - **A deliberate black pause** of half a second or more in the middle fails the first time it appears.
 - **When the length changes, problems such as silence are matched by how long they last.** A new one of the same length can be mistaken for an old one.
 - **The limits were tuned on vertical videos.** Other shapes work, because the old video is the standard, but they were tested less.
-- **Meant to change the shape?** Going from wide to vertical, for example, fails the check once. Dark designs can get a false warning that a scene went almost black.
+- **Meant to change the shape?** Going from wide to vertical, for example, fails the check once.
+- **A dark design can still get a false warning** that a scene went almost black. If the length changed too, that warning only comes if at least a quarter of the old picture was brighter than black at that time. So a dark scene that lost most of its text in a video that also got longer or shorter is only shown as a changed scene. If all of it is gone, the scene is black, and that fails.
 - **How it did on real projects:**
-  - **Ordinary changes:** we ran it on 168 before/after pairs from real commits in public projects. In 79 of them the video really changed. It blocked one good change (a deliberate switch from wide to vertical) and gave four warnings, two of them false alarms on dark designs.
+  - **Ordinary changes:** we ran it on 168 before/after pairs from real commits in public projects. In 79 of them the video really changed. It blocked one good change (a deliberate switch from wide to vertical) and gave two warnings, both right, about a bigger size. Version 0.1.0 also gave two false alarms on dark designs. The rule that stops them was written with those two in mind.
   - **Mistakes in those changes:** three of the commits had a real mistake, such as cut-off text. It did not name any of them, but its pictures show all three.
   - **Known breakages:** it named 6 of 8 that really happened in public projects. Three of the six only got a warning, which does not fail the check. Those breakages helped shape the rules, so expect less on yours.
-  - **Sound:** only 3 of the 79 changed videos had sound you can hear, so false alarms about sound are hardly tested.
+  - **Sound:** in 34 of the 168 pairs both videos had sound you can hear. The sound was the same in all of them, and it never said otherwise. So it has only met other music and other volumes in tests we made ourselves.
 - **No outside developer has used it yet.** If you do, please [say how it went](https://github.com/kc975/video-diff/issues).
 
 ## Where the checks come from

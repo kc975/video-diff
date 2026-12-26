@@ -1,6 +1,6 @@
 ---
 name: video-diff
-description: "Compares two renders of the same video and reports what broke: black scenes, lost sound, black bars, frozen picture, cut-off files, changed size. Use after editing code that makes a video (Remotion, HyperFrames, OpenMontage, Manim, MoviePy, ffmpeg scripts), before saying the change is done, or when the user asks 'did I break the video?', 'compare these two videos' or 'what changed in this render?'. Needs a video from before the change and one from after it. Not for judging a single video or for editing videos."
+description: "Compares two renders of the same video and reports what broke: black scenes, lost or changed sound, black bars, frozen picture, cut-off files, changed size. Use after editing code that makes a video (Remotion, HyperFrames, OpenMontage, Manim, MoviePy, ffmpeg scripts), before saying the change is done, or when the user asks 'did I break the video?', 'compare these two videos' or 'what changed in this render?'. Needs a video from before the change and one from after it. Not for judging a single video or for editing videos."
 license: MIT
 compatibility: Requires Python 3.9+ and ffmpeg (including ffprobe) on the PATH. No network access or API keys needed.
 ---
@@ -31,7 +31,7 @@ It prints the result as JSON, and saves `video-diff.json`, `before-after.html` a
    | `status` | Exit code | What to do |
    |---|---|---|
    | `ok` | 0 | Say that no problem and no visible change was found. If the change was meant to be visible, find out why it isn't |
-   | `changed` | 0 | Open every file in `pictures` and look. Is each difference what the user asked for? If the length changed, check that this is intended too, and read `scene_alignment` |
+   | `changed` | 0 | Open every file in `pictures` and look. Is each difference what the user asked for? If the length changed, check that this is intended too, and read `scene_alignment`. If `audio.changed` is true, ask the user to listen to it, unless they wanted other sound |
    | `warn` | 0 | Look at `new_problems`. Fix it, or tell the user why it is on purpose |
    | `fail` | 1 | Something in `new_problems` broke. Use its `times` and `fix`, repair the code, render and compare again |
    | `first_run` | 0 | There was no old video, so nothing was compared. Say so |
@@ -45,7 +45,7 @@ It prints the result as JSON, and saves `video-diff.json`, `before-after.html` a
 
 ```json
 {
-  "video_diff": "0.1.1",
+  "video_diff": "0.2.0",
   "status": "fail",
   "exit_code": 1,
   "verdict": "This change broke the video: the picture is black from 0:05.0 to 0:07.5.",
@@ -66,6 +66,7 @@ It prints the result as JSON, and saves `video-diff.json`, `before-after.html` a
   "older_problems": [],
   "moments": [{"at": 6.25, "title": "Black 0:05.0 - 0:07.5", "kind": "problem", "old_at": 6.25, "new_at": 6.25}],
   "scene_alignment": null,
+  "audio": {"compared": true, "why": "", "changed": false, "old_lufs": -16.0, "new_lufs": -16.1, "later_by": 0.0, "times": [], "all": false},
   "pictures": ["before-after-1.jpg"],
   "page": "before-after.html",
   "comment": null,
@@ -82,6 +83,10 @@ Every result has all of these fields, also when something went wrong. Then the l
 - `error` is the reason if `status` is `error`, and `null` in every other case. `old` and `new` are `null` for a video that is missing or could not be read.
 - `fps` is the frame rate, or `null` if the file does not say. If it changed, a few cuts can land one frame later. Then `status` can be `changed` with no real edit, so look at the pictures.
 - `kind` is `problem`, `changed`, `added` or `removed`. `old_at` and `new_at` are where to look in each video, and `at` is the place in the new one. `old_at` or `new_at` is `null` if that video doesn't have the scene. `old_at` is also `null` if nobody knows for sure where it was, and `note` says so. Then the old video may well have the scene.
+- `audio` says what happened to the sound, and is `null` if there was no old video:
+  - `old_lufs` and `new_lufs` are how loud each video is. They are `null` without any sound. A difference of 6 dB or more is also in `new_problems`, as `audio_loudness` or as part of `quiet` or `clipping`, unless it fixed a sound that was too quiet or too loud.
+  - `changed` is true if it sounds different, such as other music or another voice. Then `later_by` is how many seconds later the same sound comes (negative if it is earlier), or `times` has the parts that are different. `all` is true if that is nearly all of it.
+  - With `"compared": false`, only the loudness was compared, and `why` says why, for example because the length changed. Don't report that as "the sound is the same".
 - `older_problems` were there before the change. Mention them, but don't fix them unless asked.
 - `pictures`, `page` and `comment` are file names inside the results folder. `page` and `comment` are `null` without `--page` and `--comment`.
 - `out` is that folder, exactly as it was typed, so it can be a relative path. It is `null` if the command itself was wrong. Only the printed JSON has it, not the saved file.
@@ -136,5 +141,5 @@ Don't add it without a yes. Keep `on: pull_request` and the `permissions` lines 
 
 - **Compare with the video from before the whole task**, not with the last broken attempt.
 - **Don't make a failure go away** by comparing with another file or trimming the video. If the user wanted the change, such as a new size, say that the failure is expected.
-- **A pass is not proof that the video is good.** This can't notice a wrong caption, the wrong clip, text that runs off the screen, or the wrong music. Look at the pictures.
+- **A pass is not proof that the video is good.** This can't notice a wrong caption, the wrong clip, or text that runs off the screen. It can say that the sound changed, but not whether that is the right music. Look at the pictures.
 - The videos never leave the computer. Don't upload them anywhere unless the user asks.

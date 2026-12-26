@@ -13,6 +13,7 @@ FIXES = {
     "picture_ends": "Trim the sound, or check that no scene is missing at the end.",
     "quiet": "Check the volume settings, or ignore this if it is quiet on purpose.",
     "clipping": "Lower the volume a little so the peaks stay under 0 dB.",
+    "audio_loudness": "Check the volume settings, or ignore this if you meant to change them.",
     "flicker": "Watch that moment. It is often one layer that is missing for a few frames.",
     **{f"strip_{side}": "Make the picture reach that edge, or ignore this if the strip is on purpose."
        for side in ("top", "bottom", "left", "right")},

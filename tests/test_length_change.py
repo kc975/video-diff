@@ -16,8 +16,8 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 from tests import test_scene_align as made  # noqa: E402
 from tests.test_report import Page  # noqa: E402
-from tests.test_scene_align import CHART, END, INTRO, QUOTE, SLIDE, STORY, TITLE, box, ffmpeg, longer, scene  # noqa: E402
-from video_diff import cli, page, pictures, scene_align  # noqa: E402
+from tests.test_scene_align import CHART, END, INTRO, QUOTE, SLIDE, STORY, TITLE, box, ffmpeg, longer, scene, words  # noqa: E402
+from video_diff import cli, compare, measure, page, pictures, scene_align  # noqa: E402
 
 TALL = 360, 640
 YELLOW = 255, 214, 10
@@ -248,6 +248,31 @@ class NextToAProblem(LengthCase):
         card = scene("black", 2, "drawbox=x=280:y=170:w=60:h=10:color=white:t=fill")
         data, *_ = self.compare(self.with_sound([TITLE, card, END]), self.with_sound([INTRO, TITLE, card, END]))
         self.assertEqual(("changed", ["added"]), (data["status"], [moment["kind"] for moment in data["moments"]]))
+
+    DARK = scene("0x080808", 2.5, box(60, 60, 220, 110, "0x303038"), box(360, 60, 100, 30, "0x303038"))  # a dark design: about 11% is lit
+    DIM = scene("0x080808", 2, box(280, 170, 60, 10))
+
+    def test_a_dark_design_that_got_longer_is_not_called_black(self):
+        """The old video has another dark scene at that time, so how bright that one was says nothing about this one."""
+        old, new = self.with_sound([self.DARK, TITLE, END]), self.with_sound([self.DIM, self.DARK, TITLE, END])
+        self.assertIn("almost_black", measure.measure(new)["problems"])
+        self.assertLess(measure.lit(measure.measure(old), (0, 2)), compare.LIT)
+        data, *_ = self.compare(old, new)
+        self.assertEqual(("changed", []), (data["status"], data["new_problems"]))
+
+    def test_a_bright_scene_that_went_dark_still_counts(self):
+        bright = scene("0x4060A0", 2, words(200, 150, 10))
+        for more in ([], [INTRO]):  # as long as before, and longer
+            data, *_ = self.compare(self.with_sound([bright, TITLE, END]), self.with_sound([self.DIM, TITLE, END] + more))
+            self.assertEqual(("warn", ["almost_black"]), (data["status"], [problem["id"] for problem in data["new_problems"]]))
+
+    def test_a_dark_scene_that_lost_most_of_its_text_still_counts(self):
+        """In a video that is as long as before, the two moments are the same scene. So a little text is enough to compare."""
+        text = scene("black", 3, *(words(120, y, 16, height=30) for y in (100, 150, 200)))
+        old, new = self.with_sound([INTRO, text, END]), self.with_sound([INTRO, scene("black", 3, words(120, 100, 3)), END])
+        self.assertLess(measure.lit(measure.measure(old), (2.1, 4.9)), compare.LIT / 2)
+        data, *_ = self.compare(old, new)
+        self.assertEqual(("warn", ["almost_black"]), (data["status"], [problem["id"] for problem in data["new_problems"]]))
 
 
 class CannotBeLinedUp(LengthCase):

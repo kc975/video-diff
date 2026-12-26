@@ -248,6 +248,8 @@ jobs:
               line = re.sub(r"#(?=\d)", "#" + GAP, line)  # issues, also as owner/project#12
               line = re.sub(r"(?i)(issues|pull|discussions)(\\?/)(?=\d)", rf"\1\2{GAP}", line)  # owner/project/issues/12
               line = re.sub(r"(?i)(gh)\\?-(?=\d)", rf"\1{GAP}-", line)
+              line = re.sub(r"(?i)(cve|ghsa)\\?-(?=\w)", rf"\1{GAP}-", line)  # security advisories
+              line = re.sub(r"(?i)[0-9a-f]{6}(?=[0-9a-f])", rf"\g<0>{GAP}", line)  # commits: 7 or more of these characters in a row
               line = re.sub(r"[\[`~]", lambda sign: f"&#{ord(sign[0])};", line)  # links, pictures, footnotes and code
               line = re.sub(r"(?i)(www)\.", r"\1&#46;", line.replace("://", "&#58;//"))
               line = line.replace("$", f"{GAP}${GAP}").replace("@", "@" + GAP)  # maths, people and mail addresses

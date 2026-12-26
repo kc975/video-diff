@@ -27,7 +27,7 @@ You need Python 3.9 or newer, and ffmpeg. There is nothing else to install.
    The ones in `tests/test_in_browser.py` need Chrome and are skipped without it.
 
 4. Changed what the tool says or draws? Run `python3 demo/showcase.py`. It makes the pictures and the page in `docs/` again.
-5. Changed `check.yml` or anything in `video_diff/`? The recipes name one exact commit, so they still run the old code, and a test fails until you move them. Commit your change first. Then put that commit's number in the README and `.github/workflows/video-diff.yml`, run `python3 demo/showcase.py`, and commit that too. Don't squash the two, or the number stops existing.
+5. Changed `check.yml` or anything in `video_diff/`? The recipes name one exact commit, so they still run the old code, and a test fails until you move them. Commit your change first. Then put that commit's number in the README and `.github/workflows/video-diff.yml`, run `python3 demo/showcase.py`, and commit that too. Merge the branch with a normal merge. Squashing or rebasing gives the first commit another number, and the old one stops existing. If `main` got other changes to the same files in the meantime, move the number once more after the merge.
 6. Open a pull request. GitHub runs the same tests on three versions of ffmpeg.
 
 | File | What is in it |
@@ -38,6 +38,7 @@ You need Python 3.9 or newer, and ffmpeg. There is nothing else to install.
 | `video_diff/measure.py` | Turns measurements into problems a viewer would notice |
 | `video_diff/compare.py` | Decides what is new, fixed or already there |
 | `video_diff/scene_align.py` | Lines up the scenes of two videos whose length differs |
+| `video_diff/sound.py` | Compares what the two videos sound like, and how loud they are |
 | `video_diff/pictures.py` | Picks moments and draws the before/after pictures |
 | `video_diff/report.py` | Writes the terminal text, JSON and comment |
 | `video_diff/page.py` | Writes `before-after.html`, the player |

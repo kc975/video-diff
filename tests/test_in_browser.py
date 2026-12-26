@@ -2,6 +2,8 @@
 
 Set CHROME to the program to use if it is not found.
 """
+import base64
+import hashlib
 import html
 import json
 import os
@@ -63,6 +65,15 @@ def browse(page, *words):
                                "--timeout=15000", "--virtual-time-budget=20000", *words, "--dump-dom", page.as_uri()],
                               capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
     return done.stdout, [line for line in done.stderr.splitlines() if ":CONSOLE" in line]
+
+
+# Tells which pictures and videos the page could load. It may run in the page because its hash is added to the policy.
+LOADED = """addEventListener("load", async () => {
+  const pictures = [...document.images], videos = [...document.querySelectorAll("video")]
+  for (let n = 0; n < 100 && !videos.every(v => v.readyState > 1 || v.error); n++) await new Promise(done => setTimeout(done, 50))
+  document.title = JSON.stringify({ pictures: pictures.map(p => p.naturalWidth > 0), videos: videos.map(v => v.readyState > 1),
+    refused: videos.map(v => v.error && v.error.message), styled: getComputedStyle(document.querySelector(".pin")).left })
+})"""
 
 
 def overlap(a, b):
@@ -160,6 +171,36 @@ class InBrowser(LengthCase):
         self.assert_labels_fit(found, LAPTOPS[0])
         before, after = found["steps"][0]["labels"]
         self.assertEqual(before[1], after[1])
+
+    def loaded(self, change=lambda text: text):
+        """Open a copy of the last page with its own policy, which only allows one more script. Return (what LOADED found, what was logged)."""
+        text = change((self.out / "before-after.html").read_text(encoding="utf-8"))
+        code = base64.b64encode(hashlib.sha256(LOADED.encode()).digest()).decode()
+        text, count = re.subn(r"script-src '", f"script-src 'sha256-{code}' '", text)
+        self.assertEqual(1, count)
+        (self.out / "loaded.html").write_text(text.replace("</body>", f"<script>{LOADED}</script></body>"), encoding="utf-8")
+        document, logged = browse(self.out / "loaded.html")
+        return json.loads(html.unescape(re.search(r"<title>(.*?)</title>", document, re.S)[1])), logged
+
+    def test_the_policy_allows_the_page_its_own_files_and_nothing_else(self):
+        self.compare(self.with_sound(STORY), self.with_sound(STORY[:1] + [self.edited()] + STORY[2:]))
+        _, logged = browse(self.out / "before-after.html")
+        self.assertEqual([], logged, "the page as it is")
+        found, logged = self.loaded()
+        self.assertEqual([], logged)
+        self.assertTrue(found["pictures"])
+        self.assertTrue(all(found["pictures"]), found)
+        self.assertNotEqual("0px", found["styled"], "styles do not work")
+        if not all(found["videos"]):  # Chromium can come without H.264
+            self.assertNotRegex(str(found["refused"]), "(?i)url safety|security policy")
+        # What could get in if a file name ever escaped
+        evil = ('<img src="https://evil.invalid/x.png">', '<video src="https://evil.invalid/x.mp4"></video>', "<script>document.title = 1</script>",
+                '<img src="x" onerror="document.title = 1">', '<iframe src="https://evil.invalid"></iframe>',
+                '<link rel="stylesheet" href="https://evil.invalid/x.css">', '<object data="https://evil.invalid/x"></object>')
+        for part in evil:
+            with self.subTest(part):
+                _, logged = self.loaded(lambda text: text.replace("<main>", part + "<main>"))
+                self.assertTrue(any("Content Security Policy" in line for line in logged), logged)
 
     def test_a_black_scene_after_an_intro_opens_next_to_the_scene_it_was(self):
         self.compare(self.with_sound(STORY, size=TALL), self.with_sound([INTRO, TITLE, scene("black", 3), QUOTE, END], size=TALL), code=1)
