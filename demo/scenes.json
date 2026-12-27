@@ -6,7 +6,7 @@
   "scenes": [
     {"asset": "assets/rocket.txt", "background": ["#1d2b64", "#3a4fb8"], "color": "#ffffff", "accent": "#ff8a3d"},
     {"asset": "assets/sun.txt", "background": ["#ffe27a", "#ffb84d"], "color": "#d9480f", "accent": "#ffffff"},
-    {"asset": "assets/heart.txt", "background": ["#4a1c6b", "#8b2f8f"], "color": "#ff5c8a", "accent": "#ffd1dc"},
+    {"asset": "assets/heart-renamed.txt", "background": ["#4a1c6b", "#8b2f8f"], "color": "#ff5c8a", "accent": "#ffd1dc"},
     {"asset": "assets/bolt.txt", "background": ["#c9f7e4", "#6fdcc0"], "color": "#0b6e69", "accent": "#ffd43b"},
     {"asset": "assets/star.txt", "background": ["#0f4c5c", "#1b7f86"], "color": "#ffd43b", "accent": "#fff3bf"},
     {"asset": "assets/flag.txt", "background": ["#ffd9c7", "#ff8f78"], "color": "#5a189a", "accent": "#ffffff"}
