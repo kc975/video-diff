@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A tiny stand-in for a real video project: scenes.json -> 1080x1920, 30 fps MP4 with sound.
+"""A very small stand-in for a real video project: scenes.json -> 1080x1920, 30 fps MP4 with sound.
 
 Usage: python3 demo/render.py [scenes.json] [out.mp4]
 All drawing and encoding is done by ffmpeg; Python only writes its small input pictures.
