@@ -136,10 +136,15 @@ def picture_length(video, stream):
                   "-show_entries", "packet=pts_time,duration_time", "-of", "csv=p=0", "-i", str(video)])
     starts, ends = [], []
     for line in result.stdout.splitlines():
+        start, _, length = line.partition(",")
         try:
-            start, length = (float(value) for value in line.split(",")[:2])
-        except ValueError:  # "N/A" means the file does not say
+            start = float(start)
+        except ValueError:  # "N/A" for the start: the picture cannot be placed, so it is not counted
             continue
+        try:
+            length = float(length)
+        except ValueError:  # "N/A" for the length, as Chrome writes it on some frames: counted as 0
+            length = 0.0
         starts.append(start)
         ends.append(start + length)
     # Trimmed videos can hide earlier pictures before time 0. Viewers never see them, so don't count them.
@@ -584,6 +589,8 @@ def details(video):
     total = number(info.get("format", {}).get("duration"))
     video_seconds = (number(stream.get("duration"))
                      or clock(stream.get("tags", {}).get("DURATION")) or total)
+    if not video_seconds:
+        video_seconds = number(picture_length(video, stream))
     if not video_seconds:
         raise BadFile("the video's duration could not be read.")
     if max(video_seconds, total or 0) > MAX_HOURS * 3600:

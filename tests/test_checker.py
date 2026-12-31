@@ -137,6 +137,63 @@ class Measurements(unittest.TestCase):
         self.assert_found(long)
         self.assertAlmostEqual(checker.check(long)["seconds"], 200, delta=0.5)
 
+    def test_videos_without_a_stated_length(self):
+        def piped(source, name, fmt="matroska"):
+            path = self.work / name
+            data = subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-i", str(source), "-c", "copy", "-f", fmt, "-"],
+                                  capture_output=True, check=True).stdout
+            path.write_bytes(data)
+            return path
+
+        good = self.good
+        nodur = piped(good, "nodur.mkv")
+        # Files that do state their length are read exactly as before, without an extra ffprobe run.
+        with mock.patch.object(checker, "picture_length", wraps=checker.picture_length) as counted:
+            self.assert_found(good)
+        counted.assert_not_called()
+
+        # Two files without a stated length can be compared, and the length shown is within 0.1 seconds of the real one.
+        found = checker.check(nodur)
+        self.assertAlmostEqual(found["seconds"], checker.check(good)["seconds"], delta=0.1)
+
+        # Compare two files that differ too: exact copies are only measured once.
+        broken = self.make("broken-black.mp4", video=f"{CUTS},drawbox=w=iw:h=ih:color=black:t=fill:enable='gt(t,4)'")
+        broken_nodur = piped(broken, "broken-nodur.mkv")
+        good_m, broken_m = measure.measure(nodur), measure.measure(broken_nodur)
+        result = judge(good_m, broken_m)
+        self.assertEqual(result["status"], "fail")
+        self.assertTrue(any(p["id"] == "black" for p in result["groups"]["new"]))
+        from video_diff import cli
+        same_copy = self.work / "nodur2.mkv"
+        same_copy.write_bytes(nodur.read_bytes())
+        same_old, same_new, _, same = cli.measure_both(
+            type("A", (), {"old": str(nodur), "new": str(same_copy), "old_optional": False})())
+        self.assertTrue(same)
+        self.assertEqual(same_old["path"], Path(nodur).resolve())
+
+        # An MP4 compared with the same video as an MKV without a length does not report a changed length.
+        result = judge(measure.measure(good), measure.measure(nodur))
+        self.assertNotIn("length", [p["id"] for p in result["groups"].get("new", []) + result["groups"].get("gone", [])])
+        self.assertNotIn("Length changed", result["verdict"])
+
+        # A black scene in such a file is found, at the right time.
+        black_at = self.make("black-at.mp4", video=f"{CUTS},drawbox=w=iw:h=ih:color=black:t=fill:enable='between(t,2,3.4)'")
+        black_nodur = piped(black_at, "black-at.mkv")
+        problems = measure.measure(black_nodur)["problems"]
+        self.assertEqual("the picture is black", problems["black"]["text"])
+        self.assertAlmostEqual(problems["black"]["stretches"][0][0], 2, delta=0.3)
+        self.assertAlmostEqual(problems["black"]["stretches"][0][1], 3.4, delta=0.3)
+
+        # A file where no length can be worked out still gives exit code 2 and a clear message.
+        with mock.patch.object(checker, "picture_length", return_value=0):
+            with self.assertRaisesRegex(tools.CannotCheck, "duration could not be read"):
+                checker.details(nodur)
+
+        # A file whose pictures add up to more than the allowed number of hours is still refused.
+        with mock.patch.object(checker, "picture_length", return_value=checker.MAX_HOURS * 3600 + 1):
+            with self.assertRaisesRegex(tools.CannotCheck, "hours"):
+                checker.details(nodur)
+
     def test_files_that_are_not_videos(self):
         ffmpeg("-i", self.good, "-frames:v", "1", "-update", "1", self.work / "photo.png")
         ffmpeg("-i", self.good, "-vn", "-c", "copy", self.work / "sound.m4a")
@@ -247,3 +304,23 @@ class PlayedOnce(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FramesWithoutADuration(unittest.TestCase):
+    """Chrome writes some frames with no duration; they still take up time in the file."""
+
+    def measured(self, *lines):
+        answer = subprocess.CompletedProcess([], 0, stdout="\n".join(lines) + "\n", stderr="")
+        with mock.patch.object(checker, "run", return_value=answer):
+            return checker.picture_length(Path("clip.mkv"), {"index": 0})
+
+    def test_a_frame_with_no_duration_still_counts_where_it_starts(self):
+        # a 6 s recording whose last frames carry no duration used to read as about 4.6 s
+        length = self.measured("0.000000,0.033333", "4.600000,0.033333", "4.633333,N/A", "5.966667,N/A")
+        self.assertAlmostEqual(length, 5.966667, places=3)
+
+    def test_an_empty_duration_counts_as_zero(self):
+        self.assertAlmostEqual(self.measured("0.000000,1.000000", "1.000000,"), 1.0, places=3)
+
+    def test_a_frame_with_no_start_is_skipped(self):
+        self.assertAlmostEqual(self.measured("0.000000,1.000000", "N/A,0.033333"), 1.0, places=3)
