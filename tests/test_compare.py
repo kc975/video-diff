@@ -3,6 +3,7 @@ import contextlib
 import html
 import io
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -291,12 +292,13 @@ class EndToEnd(unittest.TestCase):
         self.assertNotIn("![", comment)
 
     def test_page_plays_both_videos_and_jumps_to_the_problem(self):
-        odd = self.work / 'a "b" & <i>.mp4'
+        odd = self.work / ('a "b" & <i>.mp4' if sys.platform != "win32" else "a & \U0001f3a5 #1 100%.mp4")
         shutil.copy(self.video("black"), odd)
         self.check(self.video("good"), odd, "--page")
         out = self.work / "out" / self.id()
         page = (out / "before-after.html").read_text(encoding="utf-8")
         sources = re.findall(r'<video [^>]*src="([^"]+)"', page)
+        self.assertNotRegex("".join(sources), r"[ #]")
         self.assertEqual([(out / unquote(html.unescape(s))).resolve().name for s in sources], ["good.mp4", odd.name])
         self.assertTrue(all((out / unquote(html.unescape(s))).is_file() for s in sources))
         self.assertIn('data-at="5.00"', page)  # the middle of the black scene
@@ -305,7 +307,8 @@ class EndToEnd(unittest.TestCase):
         self.assertNotIn("<i>", page)
         self.assertTrue(self.printed.startswith("\u274c This change broke the video: the picture is black from 0:04 to 0:06."))
         self.assertIn(f"Side by side: {out.resolve() / 'before-after.html'}\n", self.printed)
-        self.assertNotRegex(self.printed, r"<!--|\*\*|\\|&#")
+        # The paths at the end use real backslashes on Windows.
+        self.assertNotRegex(self.printed.replace(str(out.resolve()) + os.sep, ""), r"<!--|\*\*|\\|&#")
         self.check(self.video("good"), odd)
         self.assertFalse((out / "before-after.html").exists(), "an old page was left behind")
 
@@ -564,8 +567,12 @@ class EndToEnd(unittest.TestCase):
         self.assertIn("640x640", comment)
 
     def test_odd_file_names(self):
-        old = self.work / "-old @team <b> [x](y) `z` | #1.mp4"
-        new = self.work / "new video's \"final\" 100% (v2).mp4"
+        if sys.platform == "win32":
+            old = self.work / "-old @team \U0001f3a5 [x](y) `z` #1.mp4"
+            new = self.work / "new video's 'final' 100% (v2).mp4"
+        else:
+            old = self.work / "-old @team <b> [x](y) `z` | #1.mp4"
+            new = self.work / "new video's \"final\" 100% (v2).mp4"
         shutil.copy(self.video("good"), old)
         shutil.copy(self.video("black"), new)
         code, comment, _ = self.check(old, new)

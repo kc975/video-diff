@@ -94,10 +94,11 @@ class Basics(CommandCase):
         self.assertRegex(text, r"The video looks different\. No problem was found automatically, so look at 0:0[345]\.")
 
     def test_another_folder(self):
-        self.command("old.mp4", "same.mp4", "--out", "100%d done/a:b", "--page")
-        self.assertTrue((self.work / "100%d done" / "a:b" / "before-after.html").is_file())
-        self.command("old.mp4", "broken.mp4", "--out", "100%d done/a:b", code=1)
-        self.assertTrue((self.work / "100%d done" / "a:b" / "before-after-1.jpg").is_file())
+        folder = Path("100%d done") / ("a #b" if sys.platform == "win32" else "a:b")
+        self.command("old.mp4", "same.mp4", "--out", folder, "--page")
+        self.assertTrue((self.work / folder / "before-after.html").is_file())
+        self.command("old.mp4", "broken.mp4", "--out", folder, code=1)
+        self.assertTrue((self.work / folder / "before-after-1.jpg").is_file())
 
     def test_a_folder_of_yours_is_left_alone(self):
         mine = self.work / "mine"
@@ -115,7 +116,8 @@ class Basics(CommandCase):
         text = self.command("--new", "old.mp4").stdout
         self.assertIn("Add --page to watch the video in your browser.", text)
         self.assertNotIn("both", text)
-        self.assertRegex(self.command("--new", "old.mp4", "--page").stdout, r"\nPage: +/")
+        text = self.command("--new", "old.mp4", "--page").stdout
+        self.assertEqual(Path(re.search(r"\nPage: +(.+)", text)[1]), self.out / "before-after.html")
 
     def test_you_are_told_if_the_page_names_your_folders(self):
         inside = self.command("old.mp4", "same.mp4", "--page")
@@ -263,20 +265,34 @@ class NoOldVideo(CommandCase):
 
 
 class ResultsFolder(CommandCase):
+    def symlink(self, path, target):
+        try:
+            path.symlink_to(target)
+        except OSError as error:
+            if getattr(error, "winerror", None) == 1314:
+                self.skipTest("Windows did not grant permission to create symbolic links")
+            raise
+
     def test_a_comment_that_is_not_ours_is_kept(self):
         self.out.mkdir()
         target = self.work / "important.txt"
         target.write_text("mine")
-        for make in (lambda path: path.write_text("my own notes"), lambda path: path.symlink_to(target), lambda path: path.mkdir()):
-            comment = self.out / "comment.md"
-            make(comment)
-            before = comment.lstat()
-            done = self.command("old.mp4", "broken.mp4", "--comment", code=2)
-            self.assertIn("already has a comment.md that video-diff did not make", done.stderr)
-            self.assertEqual((comment.lstat().st_mtime_ns, target.read_text()), (before.st_mtime_ns, "mine"))
-            self.command("old.mp4", "broken.mp4", code=1)  # it is only in the way if there has to be a new one
-            self.assertTrue(os.path.lexists(comment))
-            comment.rmdir() if comment.is_dir() and not comment.is_symlink() else comment.unlink()
+        comment = self.out / "comment.md"
+        for kind in ("file", "link", "folder"):
+            with self.subTest(kind):
+                if kind == "link":
+                    self.symlink(comment, target)
+                elif kind == "folder":
+                    comment.mkdir()
+                else:
+                    comment.write_text("my own notes")
+                before = comment.lstat()
+                done = self.command("old.mp4", "broken.mp4", "--comment", code=2)
+                self.assertIn("already has a comment.md that video-diff did not make", done.stderr)
+                self.assertEqual((comment.lstat().st_mtime_ns, target.read_text()), (before.st_mtime_ns, "mine"))
+                self.command("old.mp4", "broken.mp4", code=1)  # it is only in the way if there has to be a new one
+                self.assertTrue(os.path.lexists(comment))
+                comment.rmdir() if kind == "folder" else comment.unlink()
         self.command("old.mp4", "broken.mp4", "--comment", code=1)
         self.command("old.mp4", "broken.mp4", "--comment", code=1)  # its own is replaced
         self.assertEqual([path.name for path in self.out.iterdir() if path.name.endswith(".part")], [])
@@ -286,7 +302,7 @@ class ResultsFolder(CommandCase):
         target = self.work / "elsewhere.txt"
         target.write_text("mine")
         for name in ("video-diff.json", "before-after.html", "before-after-1.jpg"):
-            (self.out / name).symlink_to(target)
+            self.symlink(self.out / name, target)
         self.command("old.mp4", "broken.mp4", "--page", code=1)
         self.assertEqual(target.read_text(), "mine")
         self.assertFalse(any(path.is_symlink() for path in self.out.iterdir()))
