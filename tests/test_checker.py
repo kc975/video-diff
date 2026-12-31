@@ -219,7 +219,7 @@ class PlayedOnce(unittest.TestCase):
                "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", *words, path)
         return path
 
-    def test_black_parts_are_what_ffmpeg_itself_reports(self):
+    def test_black_parts_match_ffmpeg_and_cover_the_last_frame(self):
         dark = "drawbox=color=black:t=fill:enable='between(t,{0},{1})',drawbox=x=30:y=50:w=60:h=40:color=white:t=fill:enable='between(t,{0},{1})'"
         for name, look in (("middle", box("w=iw", "between(t,2,3.4)", "black")), ("ending", box("w=iw", "gt(t,6)", "black")),
                            ("title", dark.format(2, 4)), ("both", f"{dark.format(2, 5)},{box('w=iw', 'between(t,3,4)', 'black')}"),
@@ -232,6 +232,9 @@ class PlayedOnce(unittest.TestCase):
                                               f"scale=270:-2,blackdetect=d=0.5:pic_th={share}:pix_th=0.10", "-f", "null", "-"],
                                              capture_output=True, text=True).stderr
                     expected.append([[float(a), float(b)] for a, b in re.findall(r"black_start:(\S+) black_end:(\S+)", printed)])
+                if name in ("ending", "all"):
+                    for stretches in expected:
+                        stretches[-1][1] = 8.0
                 self.assertEqual(checker.check(video)["black_parts"], expected)
 
     def test_small_copies_give_the_same_moments_as_the_videos(self):

@@ -104,7 +104,7 @@ def black_job(shortest):
                      f"{detect(0.98, 'almost.txt')}"), ("-f", "null", "-")
 
 
-def black_parts(path, shortest):
+def black_parts(path, shortest, end=None):
     """Read [start, end] for every black part of at least `shortest` seconds from the file black_job() made."""
     found, start, at = [], None, 0.0
     for at, name, value in notes(path):
@@ -114,7 +114,7 @@ def black_parts(path, shortest):
             found.append([start, float(value)])
             start = None
     if start is not None:  # black until the last picture
-        found.append([start, at])
+        found.append([start, at if end is None else max(at, end)])
     return [pair for pair in found if round(pair[1] - pair[0], 2) >= shortest]
 
 

@@ -58,6 +58,51 @@ class CommandCase(unittest.TestCase):
 
 
 class Basics(CommandCase):
+    def test_black_ending_includes_the_time_the_last_frame_is_shown(self):
+        ffmpeg("-i", self.work / "old.mp4", "-vf", "drawbox=color=black:t=fill:enable='gte(t,4)'",
+               "-r", "20", *CLIP, self.work / "black-ending.mp4")
+        done = self.command("old.mp4", "black-ending.mp4", "--no-pictures", "--json", code=1)
+        black = next(p for p in json.loads(done.stdout)["new_problems"] if p["id"] == "black")
+        self.assertEqual(black["times"], [[4.0, 5.0]])
+
+    def test_a_complete_one_frame_video_is_not_damaged(self):
+        ffmpeg("-i", self.work / "old.mp4", "-map", "0:v:0", "-frames:v", "1", "-c", "copy", self.work / "one.mp4")
+        done = self.command("--new", "one.mp4", "--fail-first-run", "--no-pictures", "--json")
+        result = json.loads(done.stdout)
+        self.assertEqual(result["status"], "first_run")
+        self.assertNotIn("cutoff", [p["id"] for p in result["new_problems"]])
+
+        ffmpeg("-i", self.work / "one.mp4", "-vf", "drawbox=color=black:t=fill", *CLIP, self.work / "one-black.mp4")
+        done = self.command("--new", "one-black.mp4", "--fail-first-run", "--no-pictures", "--json", code=1)
+        result = json.loads(done.stdout)
+        problems = {p["id"]: p["times"] for p in result["new_problems"]}
+        self.assertEqual(problems["black"], [[0.0, 0.1]])
+        self.assertNotIn("cutoff", problems)
+
+    def test_removed_and_new_black_scenes_are_both_reported(self):
+        for name, start, end in (("early", 1, 1.75), ("late", 2.4, 3.1)):
+            ffmpeg("-i", self.work / "old.mp4", "-vf",
+                   f"drawbox=color=black:t=fill:enable='between(t,{start},{end})'",
+                   *CLIP, self.work / f"{name}.mp4")
+        done = self.command("early.mp4", "late.mp4", "--no-pictures", "--json", code=1)
+        result = json.loads(done.stdout)
+        self.assertEqual([p["times"] for p in result["new_problems"] if p["id"] == "black"], [[[2.4, 3.2]]])
+        self.assertEqual([p["times"] for p in result["fixed_problems"] if p["id"] == "black"], [[[1.0, 1.8]]])
+
+        ffmpeg("-i", self.work / "late.mp4", "-vf", "fps=20", *CLIP, self.work / "late-faster.mp4")
+        done = self.command("early.mp4", "late-faster.mp4", "--no-pictures", "--json", code=1)
+        result = json.loads(done.stdout)
+        self.assertIn("The frame rate changed from 10 to 20 fps.", result["verdict"])
+        self.assertEqual([p["id"] for p in result["new_problems"]], ["black"])
+        self.assertEqual([p["id"] for p in result["fixed_problems"]], ["black"])
+
+    def test_size_warning_also_says_the_frame_rate_changed(self):
+        ffmpeg("-i", self.work / "old.mp4", "-vf", "scale=640:1136,fps=20", *CLIP, self.work / "large.mp4")
+        done = self.command("old.mp4", "large.mp4", "--no-pictures", "--json")
+        result = json.loads(done.stdout)
+        self.assertEqual(result["status"], "warn")
+        self.assertIn("The frame rate changed from 10 to 20 fps.", result["verdict"])
+
     def test_two_names_are_enough(self):
         text = self.command("old.mp4", "broken.mp4", code=1).stdout
         self.assertIn("This change broke the video: the picture is black from 0:02.0 to 0:03.9.", text)
@@ -263,6 +308,19 @@ class NoOldVideo(CommandCase):
 
 
 class ResultsFolder(CommandCase):
+    def test_report_does_not_replace_a_video_input(self):
+        self.out.mkdir()
+        original = (self.work / "old.mp4").read_bytes()
+        for artifact in ("video-diff.json", "before-after.html", "before-after-1.jpg", ".video-diff.json.part"):
+            with self.subTest(artifact=artifact):
+                source = self.out / artifact
+                source.write_bytes(original)
+                done = self.command(source, "same.mp4", "--json", code=2)
+                self.assertEqual(source.read_bytes(), original)
+                self.assertIn("would overwrite an input video", json.loads(done.stdout)["error"])
+                source.unlink()
+
+
     def test_a_comment_that_is_not_ours_is_kept(self):
         self.out.mkdir()
         target = self.work / "important.txt"

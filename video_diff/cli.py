@@ -134,7 +134,7 @@ def only_run(folder, name):
         os.close(handle)
 
 
-def prepare(folder, comment_wanted):
+def prepare(folder, comment_wanted, inputs):
     """Clear old results, so they are never mistaken for new ones. Files of someone else stay."""
     with tempfile.TemporaryFile(dir=folder):  # fails now, not after all the work, if nothing can be saved here
         pass
@@ -144,7 +144,18 @@ def prepare(folder, comment_wanted):
     if comment_wanted and not ours and os.path.lexists(comment):
         raise CannotCheck(f"Could not check: the results folder already has a {COMMENT} that video-diff did not make. "
                           "Move it, or choose another folder with --out.")
-    for name in (RESULT, PAGE, *(f"before-after-{n}.jpg" for n in range(1, pictures.MAX_PICTURES + 1))):
+    artifacts = [RESULT, PAGE, *(f"before-after-{n}.jpg" for n in range(1, pictures.MAX_PICTURES + 1))]
+    written = [RESULT, PAGE, *([COMMENT] if comment_wanted else [])]
+    reserved = [*artifacts, *(f".{name}.part" for name in written), *([COMMENT] if ours else [])]
+    for name in reserved:
+        artifact = folder / name
+        for source in filter(None, inputs):
+            # Let the video checks explain missing or unreadable inputs.
+            with contextlib.suppress(OSError):
+                if artifact.samefile(source):
+                    raise CannotCheck(f"Could not check: the results folder would overwrite an input video ('{name}'). "
+                                      "Choose another folder with --out.")
+    for name in artifacts:
         (folder / name).unlink(missing_ok=True)
     if ours:
         comment.unlink()
@@ -279,7 +290,7 @@ def run(args):
     out = Path(args.out).resolve()  # the terminal shows this one, so it can be opened from anywhere
     make_folder(out, args.out)
     with only_run(out, args.out):
-        prepare(out, args.comment)
+        prepare(out, args.comment, (args.old, args.new))
         try:
             result, old, new, saved = compare(args, out)
         except Exception as problem:  # always leave a result behind, never only a traceback
