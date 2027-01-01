@@ -1,4 +1,5 @@
 """Tests of the measurements that came from shorts-qa. Its own repository tests them in more depth."""
+import json
 import random
 import re
 import subprocess
@@ -93,6 +94,39 @@ class Measurements(unittest.TestCase):
                          ("warn", "Worth a look: there is an empty dark strip at the bottom of the picture from 0:02 to 0:04."))
         self.assertEqual([p["id"] for p in judge(clean, slab)["groups"]["new"]], ["flicker"])
         self.assertEqual([p["id"] for p in judge(slab, clean)["groups"]["fixed"]], ["flicker"])
+
+    def test_damage_to_a_clip_of_three_frames_is_not_overlooked(self):
+        def clip(fps, ext):
+            path = self.work / f"three-{fps}.{ext}"
+            source = ["-f", "lavfi", "-i", f"testsrc2=size=160x284:rate={fps}", "-frames:v", 3, "-c:v", "libx264",
+                      "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-movflags", "+faststart"]
+            ffmpeg(*(source if ext == "mp4" else ["-i", path.with_suffix(".mp4"), "-c", "copy"]), path)
+            return path
+
+        def cut_off(path):
+            return "cutoff" in measure.measure(path)["problems"]
+
+        # The frame rate, the container, which packet is hit, and whether the file ends inside it or it holds only zeros.
+        # Zeros are an error to every ffmpeg's H.264 reader. The two cut files are caught even if ffmpeg says nothing.
+        cases = [(30, ext, number, False) for ext in ("mp4", "mkv") for number in (1, 2)]
+        cases += [(10, "mp4", 2, True), (10, "mkv", 1, True)]
+        for fps in (30, 10):
+            for ext in ("mp4", "mkv"):  # the MKV is a copy of the MP4, so that one comes first
+                with self.subTest("whole", fps=fps, ext=ext):
+                    self.assertFalse(cut_off(clip(fps, ext)))
+        for fps, ext, number, cut in cases:
+            with self.subTest(fps=fps, ext=ext, packet=number, cut=cut):
+                mp4 = self.work / f"three-{fps}.mp4"
+                listed = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pos,size",
+                                         "-of", "json", str(mp4)], check=True, capture_output=True, text=True).stdout
+                where = json.loads(listed)["packets"][number]
+                at, size = int(where["pos"]), int(where["size"])
+                packet = mp4.read_bytes()[at:at + size]  # MKV puts the same bytes behind a header of its own
+                data = mp4.with_suffix(f".{ext}").read_bytes()
+                at = data.index(packet)
+                hurt = self.work / f"hurt.{ext}"
+                hurt.write_bytes(data[:at + size // 3] if cut else data[:at] + bytes(size) + data[at + size:])
+                self.assertTrue(cut_off(hurt))
 
     def test_file_that_was_cut_off(self):
         whole, cut = self.work / "whole.mp4", self.work / "cut.mp4"
