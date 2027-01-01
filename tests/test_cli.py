@@ -58,17 +58,6 @@ class CommandCase(unittest.TestCase):
 
 
 class Basics(CommandCase):
-    def test_black_ending_includes_the_time_the_last_frame_is_shown(self):
-        ffmpeg("-i", self.work / "old.mp4", "-vf", "drawbox=color=black:t=fill:enable='gte(t,4)'",
-               "-r", "20", *CLIP, self.work / "black-ending.mp4")
-        done = self.command("old.mp4", "black-ending.mp4", "--no-pictures", "--json", code=1)
-        black = next(p for p in json.loads(done.stdout)["new_problems"] if p["id"] == "black")
-        (start, end), = black["times"]
-        # Older ffmpeg can place the pictures one step earlier, so allow one picture either way. It is still a full second.
-        self.assertAlmostEqual(start, 4.0, delta=0.051)
-        self.assertAlmostEqual(end, 5.0, delta=0.051)
-        self.assertGreaterEqual(round(end - start, 2), 1.0)
-
     def test_a_complete_video_of_one_to_three_frames_is_not_damaged(self):
         for name, frames in (("three", 3), ("two", 2), ("one", 1)):
             with self.subTest(frames=frames):

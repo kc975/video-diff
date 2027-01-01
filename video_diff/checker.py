@@ -241,13 +241,8 @@ def scan_picture(video, stream, seconds, folder):
     if len(copies) < len(times):  # some are missing, so they can't be matched to the pictures
         copies = []
     black = gaps(black_stretches(brightest, times, seconds), seconds)
-    end = None  # where the picture ends, for a part that is black until then. `seconds` may be the sound's length
-    if not damaged:
-        steps = sorted(later - earlier for earlier, later in zip(times, times[1:]))
-        end = picture_seconds(stream) or at + (steps[len(steps) // 2] if steps else 0)  # or one usual step after the last
     rest = {"damaged": damaged, "errors": count_errors(result.stderr),
-            "black": [black_parts(folder / name, BLACK_MIN, end)
-                      for name in ("black.txt", "almost.txt")],
+            "black": [black_parts(folder / name, BLACK_MIN) for name in ("black.txt", "almost.txt")],
             "copies": {path.name: path.read_bytes() for path in (folder / name for name in ("gray", "colour", "blocks", "thumbs"))
                        if path.exists() and path.stat().st_size}}
     return gaps(frozen, seconds), at, stops, black, (copies, times), samples, rest
@@ -584,12 +579,6 @@ def missing_stills(video, stream, seconds, held_from):
         if not any(has_picture(at) for at in options):
             missing.append(name)
     return missing
-
-
-def picture_seconds(stream):
-    """Return how long the picture stream itself says it lasts, or None. Sound that goes on is not part of that."""
-    ends = clock(stream.get("tags", {}).get("DURATION"))  # MKV and WebM note when it ends, so take off a late start
-    return number(stream.get("duration")) or (number(ends - (number(stream.get("start_time")) or 0)) if ends else None)
 
 
 def details(video):

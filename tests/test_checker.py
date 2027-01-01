@@ -94,28 +94,6 @@ class Measurements(unittest.TestCase):
         self.assertEqual([p["id"] for p in judge(clean, slab)["groups"]["new"]], ["flicker"])
         self.assertEqual([p["id"] for p in judge(slab, clean)["groups"]["fixed"]], ["flicker"])
 
-    def test_black_at_the_end_runs_only_as_far_as_the_picture(self):
-        """Sound can go on after the picture, and not every file says how long its picture lasts."""
-        def black(name, start, sound=5, late=0, untagged=False):  # 4 seconds of picture, black from `start` on
-            path = self.work / name
-            ffmpeg("-itsoffset", late, "-f", "lavfi", "-i",
-                   f"testsrc2=s=180x320:r=20:d=4,{box('w=iw:h=ih', f'gte(t,{start})', 'black')}",
-                   "-f", "lavfi", "-i", f"sine=duration={sound}", "-c:v", "libx264", "-preset", "ultrafast",
-                   "-pix_fmt", "yuv420p", "-c:a", "aac", "-ar", "44100", path)
-            if untagged:  # Matroska's note of how long the picture is, under a name nobody looks for
-                path.write_bytes(path.read_bytes().replace(b"DURATION", b"XURATION"))
-            return measure.measure(path)["black"]
-        for case, name, options in (("FLV never says", "tail.flv", {}), ("FLV, sound ends with it", "tail.flv", {"sound": 4}),
-                                    ("MKV", "tail.mkv", {}), ("MKV that does not say", "tail.mkv", {"untagged": True}),
-                                    ("MKV that starts late", "tail.mkv", {"late": 1}), ("MP4", "tail.mp4", {})):
-            with self.subTest(case):
-                (start, end), = black(name, 3, **options)  # a full second, to the end of the last picture
-                # Older ffmpeg can place the pictures one step earlier, so allow one picture either way.
-                self.assertAlmostEqual(start, 3.0, delta=0.051)
-                self.assertAlmostEqual(end, 4.0, delta=0.051)
-                self.assertGreaterEqual(round(end - start, 2), 1.0)
-                self.assertEqual(black(name, 3.7, **options), [])  # 0.3 seconds, however long the sound goes on
-
     def test_file_that_was_cut_off(self):
         whole, cut = self.work / "whole.mp4", self.work / "cut.mp4"
         ffmpeg("-i", self.good, "-c", "copy", "-movflags", "+faststart", whole)
@@ -241,7 +219,7 @@ class PlayedOnce(unittest.TestCase):
                "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", *words, path)
         return path
 
-    def test_black_parts_match_ffmpeg_and_cover_the_last_frame(self):
+    def test_black_parts_are_what_ffmpeg_itself_reports(self):
         dark = "drawbox=color=black:t=fill:enable='between(t,{0},{1})',drawbox=x=30:y=50:w=60:h=40:color=white:t=fill:enable='between(t,{0},{1})'"
         for name, look in (("middle", box("w=iw", "between(t,2,3.4)", "black")), ("ending", box("w=iw", "gt(t,6)", "black")),
                            ("title", dark.format(2, 4)), ("both", f"{dark.format(2, 5)},{box('w=iw', 'between(t,3,4)', 'black')}"),
@@ -254,9 +232,6 @@ class PlayedOnce(unittest.TestCase):
                                               f"scale=270:-2,blackdetect=d=0.5:pic_th={share}:pix_th=0.10", "-f", "null", "-"],
                                              capture_output=True, text=True).stderr
                     expected.append([[float(a), float(b)] for a, b in re.findall(r"black_start:(\S+) black_end:(\S+)", printed)])
-                if name in ("ending", "all"):
-                    for stretches in expected:
-                        stretches[-1][1] = 8.0
                 self.assertEqual(checker.check(video)["black_parts"], expected)
 
     def test_small_copies_give_the_same_moments_as_the_videos(self):
