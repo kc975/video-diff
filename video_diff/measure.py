@@ -11,16 +11,26 @@ STILL_STEP = 0.1     # out of 255, per half second: slower than this and the che
 DARK_EDGES = "there are large dark areas at the edges of the picture"  # what a design with a dark background gets
 
 
-def find_black(parts, seconds):
+def find_black(parts, seconds, picture_seconds=None, tail_flat=None):
     """Return two lists of [start, end]: where the picture is black, and where it is almost black.
 
     "Almost" means something small still shows, such as captions over a picture that did not load, or a title card
     that is meant to look like that.
     """
+    pic_end = picture_seconds if picture_seconds is not None else seconds
+
     def tidy(stretches):
-        # Black that is short and at the very start or end is just a fade.
-        return [[round(start, 2), round(min(end, seconds), 2)] for start, end in stretches
-                if not ((start < 0.1 or end > seconds - 0.1) and end - start < EDGE_BLACK)]
+        found = []
+        for start, end in stretches:
+            # Black that is short at the start, or a gradual fade-out with less than EDGE_BLACK of flat black at the end, is a fade.
+            if start < 0.1 and round(end - start, 2) < EDGE_BLACK:
+                continue
+            if end >= pic_end - 0.1:
+                flat = tail_flat.get(round(start, 2), end - start) if tail_flat is not None else end - start
+                if round(flat, 2) < EDGE_BLACK:
+                    continue
+            found.append([round(start, 2), round(min(end, pic_end), 2)])
+        return found
 
     black, most = map(tidy, parts)
     return black, [s for s in most if not covered(s, black)]
@@ -144,8 +154,10 @@ def measure(path):
     """Return everything known about one video. `path` is a full path."""
     find_file(path)
     found = checker.check(path)
-    black, almost = find_black(found["black_parts"], found["seconds"])
+    pic_seconds = found.get("picture_seconds", found["seconds"])
+    black, almost = find_black(found["black_parts"], found["seconds"], pic_seconds, found.get("black_tail_flat"))
     if not black and any(item["data"].get("all_black") for item in found["checks"]):  # so short that it looked like a fade
         black, almost = [[0.0, found["seconds"]]], []
-    return {**found, "path": path, "black": black,
+    still = [s for s in found.get("still", []) if not covered(s, black)]
+    return {**found, "path": path, "black": black, "still": still,
             "problems": problems_in(found["checks"], found["seconds"], black, almost)}

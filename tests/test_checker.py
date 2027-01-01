@@ -1,4 +1,5 @@
 """Tests of the measurements that came from shorts-qa. Its own repository tests them in more depth."""
+import json
 import random
 import re
 import subprocess
@@ -93,6 +94,88 @@ class Measurements(unittest.TestCase):
                          ("warn", "Worth a look: there is an empty dark strip at the bottom of the picture from 0:02 to 0:04."))
         self.assertEqual([p["id"] for p in judge(clean, slab)["groups"]["new"]], ["flicker"])
         self.assertEqual([p["id"] for p in judge(slab, clean)["groups"]["fixed"]], ["flicker"])
+
+    def test_black_at_the_end_runs_only_as_far_as_the_picture(self):
+        """Sound can go on after the picture, and not every file says how long its picture lasts."""
+        def black(name, start, sound=5, late=0, untagged=False):  # 4 seconds of picture, black from `start` on
+            path = self.work / name
+            ffmpeg("-itsoffset", late, "-f", "lavfi", "-i",
+                   f"testsrc2=s=180x320:r=20:d=4,{box('w=iw:h=ih', f'gte(t,{start})', 'black')}",
+                   "-f", "lavfi", "-i", f"sine=duration={sound}", "-c:v", "libx264", "-preset", "ultrafast",
+                   "-pix_fmt", "yuv420p", "-c:a", "aac", "-ar", "44100", path)
+            if untagged:  # Matroska's note of how long the picture is, under a name nobody looks for
+                path.write_bytes(path.read_bytes().replace(b"DURATION", b"XURATION"))
+            return measure.measure(path)["black"]
+        for case, name, options in (("FLV never says", "tail.flv", {}), ("FLV, sound ends with it", "tail.flv", {"sound": 4}),
+                                    ("MKV", "tail.mkv", {}), ("MKV that does not say", "tail.mkv", {"untagged": True}),
+                                    ("MKV that starts late", "tail.mkv", {"late": 1}), ("MP4", "tail.mp4", {})):
+            with self.subTest(case):
+                (start, end), = black(name, 3, **options)  # a full second, to the end of the last picture
+                self.assertAlmostEqual(start, 3.0, delta=0.051)
+                self.assertAlmostEqual(end, 4.0, delta=0.051)
+                self.assertGreaterEqual(round(end - start, 2), 1.0)
+                self.assertEqual(black(name, 3.7, **options), [])  # 0.3 seconds, however long the sound goes on
+
+    def test_gradual_fade_out_at_the_end_is_not_called_black(self):
+        """A dark scene fading smoothly out over its last second is a fade, while a 1 s flat black tail fails."""
+        def dark_ui(name, fade_start, fade_dur, audio=6):
+            path = self.work / name
+            ffmpeg("-f", "lavfi", "-i", "color=c=0x1e1e1e:s=180x320:r=30:d=6",
+                   "-f", "lavfi", "-i", f"sine=duration={audio}",
+                   "-vf", f"drawbox=x=20:y=40:w=140:h=160:color=0x383838:t=fill,fade=t=out:st={fade_start}:d={fade_dur}",
+                   "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", path)
+            return measure.measure(path)["problems"]
+        # Gradual fade-outs (even with longer sound) must not fail as black or almost_black.
+        for name, start, dur, audio in (("fade-1s.mp4", 5.0, 1.0, 6), ("fade-1.5s.mp4", 4.5, 1.5, 6),
+                                        ("fade-long-sound.mp4", 4.5, 1.5, 7)):
+            with self.subTest(name):
+                found = dark_ui(name, start, dur, audio)
+                self.assertNotIn("black", found)
+                self.assertNotIn("almost_black", found)
+        # A 0.5 s fade followed by a full 1.0 s flat black tail must still fail.
+        found = dark_ui("fade-then-black.mp4", 4.5, 0.5, 6)
+        self.assertIn("black", found)
+
+    def test_valid_one_to_three_frame_clips_are_not_damaged(self):
+        for ext in ("mp4", "mkv", "flv"):
+            for frames in (1, 2, 3):
+                for fps in (10, 24, 30, 60):
+                    with self.subTest((ext, frames, fps)):
+                        path = self.work / f"valid_{frames}f_{fps}r.{ext}"
+                        ffmpeg("-f", "lavfi", "-i", f"testsrc2=s=160x120:r={fps},trim=end_frame={frames}",
+                               "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-g", "1",
+                               *(["-movflags", "faststart"] if ext == "mp4" else []), path)
+                        self.assertNotIn("cutoff", measure.measure(path)["problems"])
+
+    def test_damage_to_short_clips_is_caught(self):
+        """Zeroed packets, cut packets, clean FLV packet-boundary cuts and 10 fps damaged last frames all fail."""
+        for fps, ext in ((30, "mp4"), (30, "mkv"), (24, "flv"), (10, "mp4"), (10, "mkv"), (10, "flv")):
+            src = self.work / f"short_{fps}.{ext}"
+            ffmpeg("-f", "lavfi", "-i", f"testsrc2=s=160x120:r={fps},trim=end_frame=3",
+                   "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-g", "1",
+                   *(["-movflags", "faststart"] if ext == "mp4" else []), src)
+            self.assertNotIn("cutoff", measure.measure(src)["problems"])
+            raw = src.read_bytes()
+            packets = subprocess.check_output(
+                ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pos,size", "-of", "json", str(src)],
+                text=True)
+            pkts = json.loads(packets)["packets"]
+            for kind, idx in (("middle_zero", 1), ("last_zero", 2), ("last_cut", 2), ("boundary", 2)):
+                with self.subTest((fps, ext, kind)):
+                    pos, size = int(pkts[idx]["pos"]), int(pkts[idx]["size"])
+                    if kind == "boundary":
+                        broken = raw[:pos]
+                    elif kind == "last_cut":
+                        broken = raw[:pos + size // 3]
+                    else:
+                        broken = raw[:pos] + bytes(size) + raw[pos + size:]
+                    out = self.work / f"short_{fps}_{kind}.{ext}"
+                    out.write_bytes(broken)
+                    try:
+                        problems = measure.measure(out)["problems"]
+                        self.assertIn("cutoff", problems, f"{out.name} passed with {problems}")
+                    except tools.BadFile:
+                        pass  # unreadable damaged file is caught too
 
     def test_file_that_was_cut_off(self):
         whole, cut = self.work / "whole.mp4", self.work / "cut.mp4"
@@ -219,7 +302,7 @@ class PlayedOnce(unittest.TestCase):
                "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", *words, path)
         return path
 
-    def test_black_parts_are_what_ffmpeg_itself_reports(self):
+    def test_black_parts_match_ffmpeg_and_cover_the_last_frame(self):
         dark = "drawbox=color=black:t=fill:enable='between(t,{0},{1})',drawbox=x=30:y=50:w=60:h=40:color=white:t=fill:enable='between(t,{0},{1})'"
         for name, look in (("middle", box("w=iw", "between(t,2,3.4)", "black")), ("ending", box("w=iw", "gt(t,6)", "black")),
                            ("title", dark.format(2, 4)), ("both", f"{dark.format(2, 5)},{box('w=iw', 'between(t,3,4)', 'black')}"),
@@ -232,6 +315,9 @@ class PlayedOnce(unittest.TestCase):
                                               f"scale=270:-2,blackdetect=d=0.5:pic_th={share}:pix_th=0.10", "-f", "null", "-"],
                                              capture_output=True, text=True).stderr
                     expected.append([[float(a), float(b)] for a, b in re.findall(r"black_start:(\S+) black_end:(\S+)", printed)])
+                if name in ("ending", "all"):
+                    for stretches in expected:
+                        stretches[-1][1] = 8.0
                 self.assertEqual(checker.check(video)["black_parts"], expected)
 
     def test_small_copies_give_the_same_moments_as_the_videos(self):

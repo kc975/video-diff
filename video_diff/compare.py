@@ -9,6 +9,11 @@ WENT_DARK = 0.25     # an almost black part is worth a look if it kept less than
 TOO_SHORT = 3.0      # a new video under this many seconds is a stopped render, if the old one was longer
 LENGTH_CHANGED = 0.25  # seconds
 RATE_CHANGED = 0.01    # 30 and 29.97 frames a second look the same
+MULTI_STILL_MIN = 2.0      # each newly-frozen shot in a multi-still break must last at least this long
+MULTI_STILL_COUNT = 2      # at least this many newly-frozen shots (not a single end card)
+MULTI_STILL_SECONDS = 6.0  # total newly-frozen time, so two brief cards in a short clip don't trigger it
+MULTI_STILL_SHARE = 0.50   # newly-frozen shots cover at least half the new video
+MULTI_STILL_JUMP = 0.45    # new >=2s still share exceeds old >=1s still share by at least this much
 ALWAYS_BROKEN = ("black", "cutoff")  # a failure even without an old video. No sound or black bars can be on purpose
 ORDER = ("black", "almost_black", "bars", "no_audio", "too_short", "cutoff", "shape", "picture_ends", "flicker",
          "strip_top", "strip_bottom", "strip_left", "strip_right", "frozen", "silence", "quiet", "clipping")
@@ -110,8 +115,38 @@ def compare(old, new):
     if not moved:  # a part that was still all along is neither new nor fixed
         for name, other in (("new", old), ("fixed", new)):
             groups[name] = [p for p in (drop_still(p, other) for p in groups[name]) if p]
+    if "black" not in after and not any(p["id"] == "frozen" for p in groups["new"]):
+        extra = multi_still(old, new, moved)
+        if extra:
+            groups["new"].append(extra)
     groups["new"].sort(key=lambda p: (p["level"] != "FAIL", rank(p["id"])))
     return groups
+
+
+def multi_still(old, new, moved):
+    """Catch a video whose motion broke across several shots under 4 s each.
+
+    Uses hysteresis (comparing >= 2 s stretches in `new` against >= 1 s stretches in `old`) so a
+    slideshow whose pauses grew slightly does not false-alarm, and checks that `old` was moving.
+    """
+    old_still = old.get("still") or []
+    new_long = [s for s in (new.get("still") or []) if s[1] - s[0] >= MULTI_STILL_MIN]
+    old_seconds, new_seconds = old.get("seconds") or 0, new.get("seconds") or 0
+    if len(new_long) < MULTI_STILL_COUNT or not old_seconds or not new_seconds:
+        return None
+    old_share = sum(e - s for s, e in old_still) / old_seconds
+    new_share = sum(e - s for s, e in new_long) / new_seconds
+    if new_share - old_share < MULTI_STILL_JUMP:
+        return None
+    if moved:
+        newly = new_long
+    else:
+        newly = [s for s in new_long if not covered(s, old_still)
+                 and (s[1] > old_seconds + LENGTH_CHANGED or not nearly_still(old, s))]
+    total = sum(e - s for s, e in newly)
+    if len(newly) >= MULTI_STILL_COUNT and round(total, 2) >= MULTI_STILL_SECONDS and total / new_seconds >= MULTI_STILL_SHARE:
+        return {"id": "frozen", "level": "WARN", "text": "the picture is frozen", "stretches": newly}
+    return None
 
 
 def drop_still(problem, other):

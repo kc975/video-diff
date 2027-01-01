@@ -70,6 +70,28 @@ class Matching(unittest.TestCase):
                 groups = compare.compare(old, new)
                 self.assertEqual(([p["stretches"] for p in groups["new"]], groups["fixed"]), ([new["problems"]["black"]["stretches"]], []))
 
+    def test_multi_still_regression_catches_frozen_shots_without_flagging_slideshows(self):
+        def video(still, seconds=18.0):
+            return {"path": "x.mp4", "seconds": seconds, "width": 180, "height": 320, "ratio": 0.5625,
+                    "problems": {}, "still": still}
+        five_3s = [[3, 6], [6, 9], [9, 12], [12, 15], [15, 18]]
+        with mock.patch.object(compare, "nearly_still", return_value=False):
+            # Moving video that turned into five 3 s still shots warns as frozen.
+            groups = compare.compare(video([]), video(five_3s))
+            self.assertEqual([(p["id"], p["level"], p["stretches"]) for p in groups["new"]],
+                             [("frozen", "WARN", five_3s)])
+            # Single 3.7 s pause in a 5.7 s clip (not multiple shots) does not trigger.
+            self.assertEqual(compare.compare(video([[0.2, 1.4], [1.4, 2.6]], 5.7), video([[0.4, 1.9], [1.9, 5.6]], 5.7))["new"], [])
+            # Slideshow whose 1.5 s holds grew to 2.5 s does not trigger (hysteresis).
+            self.assertEqual(compare.compare(video([[0, 1.5], [3, 4.5], [6, 7.5], [9, 10.5]], 12.0),
+                                             video([[0, 2.5], [3, 5.5], [6, 8.5], [9, 11.5]], 12.0))["new"], [])
+            # Two brief 2.1 s title cards (< 6 s total and < 50% share) do not trigger.
+            self.assertEqual(compare.compare(video([], 12.0), video([[0, 2.1], [6, 8.1]], 12.0))["new"], [])
+            # Length-changed video that was moving and turned into four 3 s frozen shots triggers.
+            four_3s = [[3, 6], [6, 9], [9, 12], [12, 15]]
+            groups = compare.compare(video([], 12.0), video(four_3s, 15.0))
+            self.assertEqual([p["id"] for p in groups["new"]], ["frozen"])
+
     def test_untrusted_text_is_made_harmless(self):
         text = report.safe("a\n@team <img src=x> [link](http://x.test) #12 `code` |")
         for bad in ("\n", "@team", "<img", "[link", " #1", "http://", " `", " |"):
