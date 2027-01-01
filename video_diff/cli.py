@@ -270,7 +270,9 @@ def compare(args, out):
     # about the rest of the video.
     elif old and not same_file and all(p["id"] in pictures.ONLY_THERE for p in result["groups"]["new"] if p["id"] in pictures.TITLES):
         known = [(start - pictures.ONLY_THERE[problem["id"]], end + pictures.ONLY_THERE[problem["id"]])
-                 for problem in result["groups"]["new"] if problem["id"] in pictures.ONLY_THERE for start, end in problem["stretches"]]
+                 for problem in result["groups"]["new"] if problem["id"] in pictures.ONLY_THERE for start, end in problem["stretches"]
+                 # Only the first frozen parts get a picture. Something else can have changed in the others too.
+                 if problem["id"] != "frozen" or any(start <= moment.at <= end for moment in moments)]
         changes = pictures.biggest_changes(old, new, frames, known)[:pictures.MAX_PICTURES - len(moments)]
         moments += [pictures.Moment(at, "BIGGEST CHANGE" if len(changes) == 1 else f"CHANGE {number} OF {len(changes)}")
                     for number, at in enumerate(changes, 1)]

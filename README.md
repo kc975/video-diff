@@ -338,6 +338,8 @@ jobs:
 - **It can warn about something on purpose,** such as a large blinking cursor that moves, a layout that jumps for a moment, or a blink that repeats over heavy movement.
 - **How the brief picture check did:** no false alarms on 114 before/after pairs from real renders. It found one real logo that was missing for one frame. That pair and one other shaped the rules. Of flashes we added on purpose to 20 of the other pairs, it found 66 of 70 where nothing else had changed, and 49 of 70 where the video had also been edited. These are results on test videos, not a promise about yours.
 - **Several frozen shots are not noticed** if the old video was already mostly still, such as slides. Still shots under 2 seconds don't count. If the length changed, it only warns when much of the old movement is gone too.
+- **An FLV file whose sound runs more than a second past the picture** can be wrongly called cut off, because FLV does not say how long its picture is.
+- **In `.ts` files the before/after pictures can be a moment off,** because ffmpeg can't jump to an exact time in them. MP4, MOV, MKV and WebM are exact.
 - **When the length changes, problems such as silence are matched by how long they last.** A new one of the same length can be mistaken for an old one.
 - **The limits were tuned on vertical videos.** Other shapes work, because the old video is the standard, but they were tested less.
 - **Meant to change the shape?** Going from wide to vertical, for example, fails the check once.

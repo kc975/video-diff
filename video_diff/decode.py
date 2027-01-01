@@ -50,8 +50,9 @@ def play(video, jobs, folder, seconds=0, at=None):
     streams = {}
     for number, (stream, _, _) in enumerate(jobs):
         streams.setdefault(stream, []).append(f"[in{number}]")
-    graph = ";".join([f"[{stream}]split={len(names)}{''.join(names)}" for stream, names in streams.items()]
-                     + [f"[in{number}]{filters}[out{number}]" for number, (_, filters, _) in enumerate(jobs)])
+    graph = ";".join(["sws_flags=bicubic",  # what -vf uses too, but ffmpeg 4 shrinks pictures in another way here if not told
+                      *(f"[{stream}]split={len(names)}{''.join(names)}" for stream, names in streams.items()),
+                      *(f"[in{number}]{filters}[out{number}]" for number, (_, filters, _) in enumerate(jobs))])
     shared = ["-filter_complex", graph, *(word for number, (_, _, to) in enumerate(jobs) for word in ("-map", f"[out{number}]", *to))]
     try:
         result = start(shared)

@@ -424,6 +424,22 @@ class PictureThatStays(unittest.TestCase):
                     self.assertEqual(white, max(picture) > 200)
 
 
+class PictureThatStartsLate(unittest.TestCase):
+    def test_a_moment_is_right_when_the_sound_starts_before_the_picture(self):
+        with tempfile.TemporaryDirectory() as folder:
+            plain, late = Path(folder, "plain.mp4"), Path(folder, "late.mp4")
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=black:s=160x90:r=30:d=3", "-vf",
+                            "drawbox=color=white:t=fill:enable='eq(n,60)'", "-pix_fmt", "yuv420p", str(plain)], check=True)
+            for delay in ("0.05", "1.5"):
+                subprocess.run(["ffmpeg", "-v", "error", "-y", "-itsoffset", delay, "-i", str(plain), "-f", "lavfi", "-i",
+                                "sine=d=5", "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", str(late)], check=True)
+                video = measure.measure(late)
+                for number, white in ((59, False), (60, True), (61, False)):
+                    with self.subTest(delay=delay, number=number):
+                        picture, = pictures.grab(video, number / 30 + 0.01, (160, 90))
+                        self.assertEqual(white, max(picture) > 200)
+
+
 class FrozenPartAndAnotherChange(unittest.TestCase):
     def test_a_frozen_part_does_not_hide_a_change_elsewhere_or_count_as_one(self):
         with tempfile.TemporaryDirectory() as folder:

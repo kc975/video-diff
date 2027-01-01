@@ -47,7 +47,7 @@ def when(problem):
         parts = [f"{start:.3f}s" for start, _ in stretches[:3]]
     else:
         parts = [span(*s) for s in stretches[:3]]
-    more = f" and {len(stretches) - 3} more times" if len(stretches) > 3 else ""
+    more = f' and {plural(len(stretches) - 3, "more time")}' if len(stretches) > 3 else ""
     return " from " + ", ".join(parts) + more if " to " in parts[0] else " at " + ", ".join(parts) + more
 
 

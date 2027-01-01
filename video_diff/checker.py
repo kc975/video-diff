@@ -715,6 +715,8 @@ def check(video):
     sounds = [s for s in info["streams"] if s.get("codec_type") == "audio"]
     # Players start with the track marked as the default, which is not always the first one.
     audio = next((s for s in sounds if s.get("disposition", {}).get("default")), sounds[0] if sounds else None)
+    # How long after the start of the file the first picture comes, such as when the sound starts a little earlier.
+    late = max(0.0, (number(stream.get("start_time")) or 0) - (number(info.get("format", {}).get("start_time")) or 0))
     with temporary_folder() as folder:
         with ThreadPoolExecutor(1) as pool:  # listen while the picture is being watched
             listening = pool.submit(scan_sound, video, audio, video_seconds, folder) if audio else None
@@ -785,6 +787,6 @@ def check(video):
     return {"seconds": round(seconds, 2), "video_seconds": round(video_seconds, 2),
             "picture_seconds": rest["picture_seconds"], "width": width, "height": height,
             "ratio": round(ratio, 4), "fps": fps, "black_parts": rest["black"], "black_tail_flat": rest["tail_flat"],
-            "still": still, "starts": times, "copies": rest["copies"], "sound": heard, "flash": rest["flash"],
+            "still": still, "starts": times, "late": late, "copies": rest["copies"], "sound": heard, "flash": rest["flash"],
             "colours": [stream.get(name) for name in ("pix_fmt", "color_range", "color_space")],
             "checks": [dict(zip(("id", "name", "status", "detail", "data"), result)) for result in results]}

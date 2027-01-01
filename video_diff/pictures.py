@@ -162,8 +162,9 @@ def grab(video, at, *sizes):
     # ffmpeg starts with the first picture after this time, but a viewer still sees the one before it. That matters for a flash
     # of one picture, and for a screen recording that holds one picture for a long time. So start just before that one.
     starts = video.get("starts") or []
-    number = bisect_right(starts, at + 0.001) - 1
-    shown = max(0.0, starts[number] - 0.002) if number >= 0 else at
+    number = bisect_right(starts, at + 0.001) - 1  # both count from the first picture
+    early = 0.002 if at < 1000 else 0.007  # older ffmpegs write times over 1000 seconds with only 2 decimals
+    shown = max(0.0, (starts[number] if number >= 0 else at) + video.get("late", 0.0) - early)
     with temporary_folder() as folder:
         play(video["path"], jobs, folder, at=shown)
         files = [folder / str(number) for number in range(len(sizes))]
