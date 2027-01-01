@@ -424,6 +424,29 @@ class PictureThatStays(unittest.TestCase):
                     self.assertEqual(white, max(picture) > 200)
 
 
+class FrozenPartAndAnotherChange(unittest.TestCase):
+    def test_a_frozen_part_does_not_hide_a_change_elsewhere_or_count_as_one(self):
+        with tempfile.TemporaryDirectory() as folder:
+            def clip(name, freeze, box):
+                path = Path(folder, name)
+                moved = "if(between(t,2,7),2,t)" if freeze else "t"
+                subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=navy:s=320x180:r=30:d=12", "-f", "lavfi",
+                                "-i", "color=white:s=60x60:r=30:d=12", "-filter_complex",
+                                f"[0][1]overlay=x='mod(60*({moved}),260)':y=60:shortest=1{box}", "-pix_fmt", "yuv420p", str(path)], check=True)
+                return path
+            old = clip("old.mp4", False, "")
+            green = ",drawbox=x=0:y=130:w=320:h=50:color=green:t=fill:enable='gte(t,9)'"
+            for name, box in (("alone.mp4", ""), ("and-a-box.mp4", green)):
+                with self.subTest(name=name):
+                    done = subprocess.run([sys.executable, "-m", "video_diff", str(old), str(clip(name, True, box)), "--json",
+                                           "--out", str(Path(folder, "out"))], capture_output=True, text=True, cwd=Path(__file__).resolve().parent.parent)
+                    report = json.loads(done.stdout)
+                    self.assertEqual(["frozen"], [problem["id"] for problem in report["new_problems"]])
+                    others = [moment["at"] for moment in report["moments"] if moment["kind"] == "changed"]
+                    self.assertEqual(bool(box), bool(others), report["moments"])
+                    self.assertTrue(all(at >= 8.5 for at in others), others)  # the box comes in at 9
+
+
 class SoundLongerThanThePicture(unittest.TestCase):
     def test_a_file_that_only_knows_the_length_of_its_sound_is_healthy(self):
         with tempfile.TemporaryDirectory() as folder:

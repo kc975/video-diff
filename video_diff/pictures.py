@@ -29,6 +29,9 @@ TITLES = {  # problems you can see, so they are worth a picture
     "too_short": "TOO SHORT", "cutoff": "FILE CUT OFF", "flicker": "FLICKER", "short_flash": "FLASH",
     **{f"strip_{side}": "EMPTY STRIP" for side in ("top", "bottom", "left", "right")},
 }
+# Problems that only explain the part of the video they are in, and how many seconds around it still belong to them.
+# A frozen part is only noticed once the last movement is over, so the scene around it can start a little earlier.
+ONLY_THERE = {"short_flash": 0.01, "frozen": 0.5}
 FONT = {  # 5x7 letters, so labels work even when ffmpeg was built without text support
     "A": "0E11111F111111", "B": "1E11111E11111E", "C": "0E11101010110E", "D": "1E11111111111E",
     "E": "1F10101E10101F", "F": "1F10101E101010", "G": "0E11101713110F", "H": "1111111F111111",
@@ -279,15 +282,15 @@ def most_different(old, new, count):
     return sorted(picked) or spread[:1]
 
 
-def biggest_changes(old, new, frames=None, flashes=()):
+def biggest_changes(old, new, frames=None, known=()):
     """Return up to MAX_CHANGES times, in different scenes, where the pictures differ most. Same length only.
 
     These are not problems. They only give a person something to look at when no check can explain the change.
     `frames` is a dictionary to keep the frames of those moments in, so they don't have to be read again. See grab_both().
-    `flashes` are the (start, end) of short flashes that were already found, so they are not counted again.
+    `known` are the (start, end) of parts that a problem already explains, so they are not counted again.
     """
-    def flash(at):  # "fps=2" takes the last picture before a quarter of a second later
-        return any(start - 0.01 < at + 0.25 < end + 0.01 for start, end in flashes)
+    def explained(at):  # "fps=2" takes the last picture before a quarter of a second later
+        return any(start < at + 0.25 < end for start, end in known)
 
     if other_picture_length(old, new) or size_of(old) != size_of(new):
         return []
@@ -307,10 +310,10 @@ def biggest_changes(old, new, frames=None, flashes=()):
         changed, colours = results([pool.submit(clear_changes, *gray), pool.submit(colour_changes, *colour)])
         for at, share in colours.items():  # a colour counts for less, because saving a video again blurs it more
             changed[at] = max(changed.get(at, 0), share * CHANGED_SHARE / COLOUR_SHARE)
-        ranking = sorted((at for at in changed if changed[at] >= CHANGED_SHARE and not flash(at)), key=lambda at: (-changed[at], at))
+        ranking = sorted((at for at in changed if changed[at] >= CHANGED_SHARE and not explained(at)), key=lambda at: (-changed[at], at))
         if not ranking:  # nothing stands out, so look for a soft change over a large area
             changed = soft_changes(*small("blocks", BLOCKS))
-            ranking = sorted((at for at in changed if changed[at] >= SOFT_SHARE and not flash(at)), key=lambda at: (-changed[at], at))
+            ranking = sorted((at for at in changed if changed[at] >= SOFT_SHARE and not explained(at)), key=lambda at: (-changed[at], at))
         if not ranking:
             return []
         moving = results([pool.submit(movement, video) for video in gray])
