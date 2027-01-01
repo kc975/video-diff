@@ -266,10 +266,12 @@ def compare(args, out):
             moments = pictures.placed(moments, found)[:pictures.MAX_PICTURES - len(scenes)] + scenes
             if found:
                 result = compare_aligned_sound(result, old, new, found)
-    elif old and not moments and not same_file:  # a problem you can only hear must not hide a changed picture
-        changes = pictures.biggest_changes(old, new, frames)
-        moments = [pictures.Moment(at, "BIGGEST CHANGE" if len(changes) == 1 else f"CHANGE {number} OF {len(changes)}")
-                   for number, at in enumerate(changes, 1)]
+    # A problem you can only hear must not hide a changed picture. Nor must a short flash, which says nothing about the rest.
+    elif old and not same_file and all(p["id"] == "short_flash" for p in result["groups"]["new"] if p["id"] in pictures.TITLES):
+        flashes = [part for problem in result["groups"]["new"] if problem["id"] == "short_flash" for part in problem["stretches"]]
+        changes = pictures.biggest_changes(old, new, frames, flashes)[:pictures.MAX_PICTURES - len(moments)]
+        moments += [pictures.Moment(at, "BIGGEST CHANGE" if len(changes) == 1 else f"CHANGE {number} OF {len(changes)}")
+                    for number, at in enumerate(changes, 1)]
     result["moments"] = moments
     saved = []
     if not args.no_pictures:

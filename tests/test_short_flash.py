@@ -73,6 +73,16 @@ class ShortFlash(CommandCase):
                     picture, = pictures.grab(video, moment.at, (160, 96))
                     self.assertGreater(min(picture), 200)
 
+    def test_a_flash_does_not_hide_another_change_or_count_as_one(self):
+        before = self.clip("nothing", 30, "null")
+        for name, more, titles in (("alone", "", 1), ("and-a-box", ",drawbox=color=green:t=fill:enable='gte(t,2.5)'", 2)):
+            for first in (30, 37):  # 37 is a picture that the search for other changes looks at
+                with self.subTest(name=name, first=first):
+                    after = self.clip(f"{name}{first}", 30, f"drawbox=color=white:t=fill:enable='eq(n,{first})'{more}")
+                    report = json.loads(self.command(before, after, "--json").stdout)
+                    self.assertEqual(["short_flash"], [p["id"] for p in report["new_problems"]])
+                    self.assertEqual(titles, len(report["moments"]), report["moments"])
+
     def test_a_moved_cut_or_shared_flash_does_not_warn(self):
         before = self.clip("cut", 30, "drawbox=color=green:t=fill:enable='gte(n,60)'")
         moved = self.clip("moved-cut", 30, "drawbox=color=green:t=fill:enable='gte(n,63)'")

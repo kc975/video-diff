@@ -757,11 +757,11 @@ def check(video):
             # and packet durations cover the video's length.
             held = (errors == 0 and last >= last_pkt_pts - 0.01
                     and pkt_span >= video_seconds - held_tol)
-            # Containers without a video stream duration (such as FLV with AAC) can state audio's slightly longer length.
-            audio_priming = (not own_end and audio is not None and errors == 0
-                             and packet_span(video, audio)[1] >= video_seconds - 0.04
-                             and pkt_span >= video_seconds - 0.06)
-            if not held and not audio_priming:
+            # A file that doesn't say how long its picture is (such as FLV) only gives the length of the sound, which can be longer.
+            longer_sound = (not own_end and audio is not None and errors == 0 and last >= last_pkt_pts - 0.01
+                            and last >= max(video_seconds * 0.75, video_seconds - 1)
+                            and packet_span(video, audio)[1] >= video_seconds - 0.1)
+            if not held and not longer_sound:
                 missing = missing_stills(video, stream, video_seconds, None) or ["end"]
                 whole = "FAIL", f"no picture at: {', '.join(missing)}"
     alone = round(seconds - video_seconds, 2) if audio and stops is None else 0  # sound with no picture

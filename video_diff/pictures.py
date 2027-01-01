@@ -276,12 +276,16 @@ def most_different(old, new, count):
     return sorted(picked) or spread[:1]
 
 
-def biggest_changes(old, new, frames=None):
+def biggest_changes(old, new, frames=None, flashes=()):
     """Return up to MAX_CHANGES times, in different scenes, where the pictures differ most. Same length only.
 
     These are not problems. They only give a person something to look at when no check can explain the change.
     `frames` is a dictionary to keep the frames of those moments in, so they don't have to be read again. See grab_both().
+    `flashes` are the (start, end) of short flashes that were already found, so they are not counted again.
     """
+    def flash(at):  # "fps=2" takes the last picture before a quarter of a second later
+        return any(start - 0.01 < at + 0.25 < end + 0.01 for start, end in flashes)
+
     if other_picture_length(old, new) or size_of(old) != size_of(new):
         return []
     with tempfile.TemporaryDirectory() as folder, helpers(READ_AT_ONCE) as pool:
@@ -300,10 +304,10 @@ def biggest_changes(old, new, frames=None):
         changed, colours = results([pool.submit(clear_changes, *gray), pool.submit(colour_changes, *colour)])
         for at, share in colours.items():  # a colour counts for less, because saving a video again blurs it more
             changed[at] = max(changed.get(at, 0), share * CHANGED_SHARE / COLOUR_SHARE)
-        ranking = sorted((at for at in changed if changed[at] >= CHANGED_SHARE), key=lambda at: (-changed[at], at))
+        ranking = sorted((at for at in changed if changed[at] >= CHANGED_SHARE and not flash(at)), key=lambda at: (-changed[at], at))
         if not ranking:  # nothing stands out, so look for a soft change over a large area
             changed = soft_changes(*small("blocks", BLOCKS))
-            ranking = sorted((at for at in changed if changed[at] >= SOFT_SHARE), key=lambda at: (-changed[at], at))
+            ranking = sorted((at for at in changed if changed[at] >= SOFT_SHARE and not flash(at)), key=lambda at: (-changed[at], at))
         if not ranking:
             return []
         moving = results([pool.submit(movement, video) for video in gray])

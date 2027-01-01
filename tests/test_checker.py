@@ -410,6 +410,17 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class SoundLongerThanThePicture(unittest.TestCase):
+    def test_a_file_that_only_knows_the_length_of_its_sound_is_healthy(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for extra in (0.1, 0.2, 0.25, 0.3, 0.6):
+                with self.subTest(extra=extra):
+                    path = Path(folder, f"{extra}.flv")
+                    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=30:d=4", "-f", "lavfi", "-i",
+                                    f"sine=d={4 + extra}", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", str(path)], check=True)
+                    self.assertNotIn("cutoff", measure.measure(path)["problems"])
+
+
 class NeverStuck(unittest.TestCase):
     """ffmpeg 9 waited forever on these healthy videos, until the time limit of 10 minutes."""
 
