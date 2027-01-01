@@ -292,6 +292,16 @@ class Folders(unittest.TestCase):
             self.assertEqual(page.names_folders([Path(path)], out), tells, path)
         self.assertTrue(page.names_folders([Path("/work/project/old.mp4"), Path("/elsewhere/clips/new.mp4")], out))
 
+    @unittest.skipUnless(sys.platform == "win32", "Windows drive letters")
+    def test_a_video_on_another_drive_names_its_folders(self):
+        out = Path("C:/project/out")
+        local = Path("C:/project/old.mp4")
+        away = Path("D:/private name/new #1 100%.mp4")
+        self.assertEqual(page.link_to(away, out), "file:///D:/private%20name/new%20%231%20100%25.mp4")
+        self.assertFalse(page.names_folders([local], out))
+        self.assertTrue(page.names_folders([local, away], out))
+
+    @unittest.skipIf(sys.platform == "win32", "Windows file names are Unicode, not arbitrary bytes")
     def test_a_name_that_is_not_utf8(self):
         name = os.fsdecode(b"/work/caf\xe9.mp4")
         self.assertEqual(page.link_to(Path(name), Path("/work/out")), "../caf%E9.mp4")
@@ -313,7 +323,8 @@ class Safety(unittest.TestCase):
                 found = build(name)
                 self.assert_harmless(found, build("a.mp4"))
                 sources = [a["src"] for tag, a in found.tags if tag == "video"]
-                self.assertEqual([unquote(source) for source in sources], [os.path.relpath(AnyName(name), FOLDER)] * 2)
+                expected = Path(os.path.relpath(AnyName(name), FOLDER)).as_posix()
+                self.assertEqual([unquote(source) for source in sources], [expected] * 2)
                 self.assertIn(report.printable(name), found.words)
 
     def test_hostile_file_names_when_the_length_changed(self):

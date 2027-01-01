@@ -29,11 +29,12 @@ class FindProgram(unittest.TestCase):
             return tools.find_program("ffmpeg")
 
     def test_a_program_in_the_current_folder_is_never_used(self):
-        self.assertEqual(self.find(self.good), str(self.good / "ffmpeg"))
+        program = "ffmpeg.exe" if sys.platform == "win32" else "ffmpeg"
+        self.assertEqual(self.find(self.good), str(self.good / program))
         for path in ((), ("",), (".",), ("", "."), ("../project",)):
             self.assertIsNone(self.find(*path), path)
-        self.assertEqual(self.find(".", "", self.good), str(self.good / "ffmpeg"))
-        self.assertEqual(self.find(self.project), str(self.project / "ffmpeg"), "you put it on the PATH yourself")
+        self.assertEqual(self.find(".", "", self.good), str(self.good / program))
+        self.assertEqual(self.find(self.project), str(self.project / program), "you put it on the PATH yourself")
 
     def test_windows_does_not_look_in_the_current_folder_first(self):
         with mock.patch.object(sys, "platform", "win32"), mock.patch.dict(os.environ, PATHEXT=".EXE"):

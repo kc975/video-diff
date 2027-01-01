@@ -20,15 +20,18 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, ubuntu-24.04, ubuntu-latest]
+        os: [ubuntu-22.04, ubuntu-24.04, ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    env:
+      PYTHONUTF8: "1"
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      # The same step as in check.yml, so it is tried on every system in the list above.
+      # Keep the Linux install the same as in check.yml.
       - name: Install ffmpeg
+        if: runner.os == 'Linux'
         timeout-minutes: 9
         run: |
           have_ffmpeg() { ffmpeg -version > /dev/null 2>&1 && ffprobe -version > /dev/null 2>&1; }
@@ -44,11 +47,28 @@ jobs:
           done
           echo "::error::Could not install ffmpeg."
           exit 1
+      - name: Install ffmpeg on Windows
+        if: runner.os == 'Windows'
+        timeout-minutes: 9
+        run: |
+          # The damaged-file test timed out with 9.1. Use the 8.1.1 winget package and checksum.
+          $zip = "$env:RUNNER_TEMP/ffmpeg.zip"
+          Invoke-WebRequest https://github.com/GyanD/codexffmpeg/releases/download/8.1.1/ffmpeg-8.1.1-essentials_build.zip -OutFile $zip
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne "6F58CE889F59C311410F7D2B18895B33C03456463486F3B1EBC93D97A0F54541") {
+            throw "Unexpected ffmpeg archive"
+          }
+          Expand-Archive $zip -DestinationPath $env:RUNNER_TEMP
+          "$env:RUNNER_TEMP/ffmpeg-8.1.1-essentials_build/bin" >> $env:GITHUB_PATH
       - name: Show the ffmpeg version
         run: ffmpeg -version
       - name: Run all tests
+        if: runner.os == 'Linux'
         run: python3 -m unittest discover -s tests -v
+      - name: Run all tests on Windows
+        if: runner.os == 'Windows'
+        run: python -m unittest discover -s tests -v
       - name: Install it with pip and catch the broken demo video
+        if: runner.os == 'Linux'
         run: |
           python3 -m venv "$RUNNER_TEMP/venv"
           "$RUNNER_TEMP/venv/bin/pip" install -q .
@@ -59,3 +79,18 @@ jobs:
           venv/bin/video-diff old.mp4 new.mp4 --page || code=$?
           test "$code" = 1
           test -s video-diff-out/before-after.html
+      - name: Install it with pip and catch the broken demo video on Windows
+        if: runner.os == 'Windows'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          python -m venv "$env:RUNNER_TEMP/venv"
+          & "$env:RUNNER_TEMP/venv/Scripts/python.exe" -m pip install -q .
+          python demo/render.py demo/scenes.json "$env:RUNNER_TEMP/old.mp4"
+          python demo/render.py demo/scenes-broken.json "$env:RUNNER_TEMP/new.mp4"
+          Set-Location $env:RUNNER_TEMP
+          $PSNativeCommandUseErrorActionPreference = $false
+          & ./venv/Scripts/video-diff.exe old.mp4 new.mp4 --page
+          if ($LASTEXITCODE -ne 1) { throw "Expected the broken demo to exit with 1" }
+          if (!(Get-Item video-diff-out/before-after.html).Length) { throw "Empty report" }
+          exit 0
