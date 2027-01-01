@@ -11,7 +11,7 @@ jobs:
       contents: write # saves the pictures on a branch of their own
       pull-requests: write # leaves the comment
     # A full commit, so the job with write access only changes when someone decides that
-    uses: kc975/video-diff/.github/workflows/check.yml@9ff2cef8e4ff960ff85d5dc6d787e1ca77c28e5c # 0.1.1
+    uses: kc975/video-diff/.github/workflows/check.yml@de7a3e68bc605c555d4dd9019cd686d977936273 # 0.1.1
     with:
       render: python3 demo/render.py demo/scenes.json out/video.mp4
       video: out/video.mp4
