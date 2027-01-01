@@ -45,7 +45,7 @@ It prints the result as JSON, and saves `video-diff.json`, `before-after.html` a
 
 ```json
 {
-  "video_diff": "0.1.0",
+  "video_diff": "0.1.1",
   "status": "fail",
   "exit_code": 1,
   "verdict": "This change broke the video: the picture is black from 0:05.0 to 0:07.5.",

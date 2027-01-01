@@ -58,6 +58,54 @@ class CommandCase(unittest.TestCase):
 
 
 class Basics(CommandCase):
+    def test_black_ending_includes_the_time_the_last_frame_is_shown(self):
+        ffmpeg("-i", self.work / "old.mp4", "-vf", "drawbox=color=black:t=fill:enable='gte(t,4)'",
+               "-r", "20", *CLIP, self.work / "black-ending.mp4")
+        done = self.command("old.mp4", "black-ending.mp4", "--no-pictures", "--json", code=1)
+        black = next(p for p in json.loads(done.stdout)["new_problems"] if p["id"] == "black")
+        self.assertEqual(black["times"], [[4.0, 5.0]])
+
+    def test_a_complete_video_of_one_to_three_frames_is_not_damaged(self):
+        for name, frames in (("three", 3), ("two", 2), ("one", 1)):
+            with self.subTest(frames=frames):
+                ffmpeg("-i", self.work / "old.mp4", "-map", "0:v:0", "-frames:v", frames, "-c", "copy",
+                       self.work / f"{name}.mp4")
+                done = self.command("--new", f"{name}.mp4", "--fail-first-run", "--no-pictures", "--json")
+                result = json.loads(done.stdout)
+                self.assertEqual(result["status"], "first_run")
+                self.assertNotIn("cutoff", [p["id"] for p in result["new_problems"]])
+
+        ffmpeg("-i", self.work / "one.mp4", "-vf", "drawbox=color=black:t=fill", *CLIP, self.work / "one-black.mp4")
+        done = self.command("--new", "one-black.mp4", "--fail-first-run", "--no-pictures", "--json", code=1)
+        result = json.loads(done.stdout)
+        problems = {p["id"]: p["times"] for p in result["new_problems"]}
+        self.assertEqual(problems["black"], [[0.0, 0.1]])
+        self.assertNotIn("cutoff", problems)
+
+    def test_removed_and_new_black_scenes_are_both_reported(self):
+        for name, start, end in (("early", 1, 1.75), ("late", 2.4, 3.1)):
+            ffmpeg("-i", self.work / "old.mp4", "-vf",
+                   f"drawbox=color=black:t=fill:enable='between(t,{start},{end})'",
+                   *CLIP, self.work / f"{name}.mp4")
+        done = self.command("early.mp4", "late.mp4", "--no-pictures", "--json", code=1)
+        result = json.loads(done.stdout)
+        self.assertEqual([p["times"] for p in result["new_problems"] if p["id"] == "black"], [[[2.4, 3.2]]])
+        self.assertEqual([p["times"] for p in result["fixed_problems"] if p["id"] == "black"], [[[1.0, 1.8]]])
+
+        ffmpeg("-i", self.work / "late.mp4", "-vf", "fps=20", *CLIP, self.work / "late-faster.mp4")
+        done = self.command("early.mp4", "late-faster.mp4", "--no-pictures", "--json", code=1)
+        result = json.loads(done.stdout)
+        self.assertIn("The frame rate changed from 10 to 20 fps.", result["verdict"])
+        self.assertEqual([p["id"] for p in result["new_problems"]], ["black"])
+        self.assertEqual([p["id"] for p in result["fixed_problems"]], ["black"])
+
+    def test_size_warning_also_says_the_frame_rate_changed(self):
+        ffmpeg("-i", self.work / "old.mp4", "-vf", "scale=640:1136,fps=20", *CLIP, self.work / "large.mp4")
+        done = self.command("old.mp4", "large.mp4", "--no-pictures", "--json")
+        result = json.loads(done.stdout)
+        self.assertEqual(result["status"], "warn")
+        self.assertIn("The frame rate changed from 10 to 20 fps.", result["verdict"])
+
     def test_two_names_are_enough(self):
         text = self.command("old.mp4", "broken.mp4", code=1).stdout
         self.assertIn("This change broke the video: the picture is black from 0:02.0 to 0:03.9.", text)
@@ -272,6 +320,76 @@ class ResultsFolder(CommandCase):
             if getattr(error, "winerror", None) == 1314:
                 self.skipTest("Windows did not grant permission to create symbolic links")
             raise
+
+    def refused_as_input(self, side, given, video, *words):
+        """Give `given` as the old or the new video. The run must stop, and `video` must keep every byte."""
+        pair = (given, "same.mp4") if side == "old" else ("same.mp4", given)
+        done = self.command(*pair, "--comment", "--json", *words, code=2)
+        self.assertIn("would overwrite an input video", json.loads(done.stdout)["error"])
+        self.assertEqual(video.read_bytes(), (self.work / "old.mp4").read_bytes())
+
+    def test_report_does_not_replace_a_video_input(self):
+        self.out.mkdir()
+        original = (self.work / "old.mp4").read_bytes()
+        pictures = [f"before-after-{n}.jpg" for n in range(1, 6)]
+        parts = [".video-diff.json.part", ".before-after.html.part", ".comment.md.part"]
+        for side in ("old", "new"):
+            for artifact in ("video-diff.json", "before-after.html", *pictures, *parts):
+                with self.subTest(side=side, artifact=artifact):
+                    source = self.out / artifact
+                    source.write_bytes(original)
+                    self.refused_as_input(side, source, source)
+                    source.unlink()
+
+    def test_nothing_is_removed_when_a_result_would_replace_an_input_video(self):
+        self.out.mkdir()
+        earlier = [self.out / name for name in ("video-diff.json", "before-after.html", "before-after-1.jpg")]
+        for path in earlier:
+            path.write_text("from an earlier run")
+        source = self.out / "before-after-5.jpg"  # the last one that is looked at
+        source.write_bytes((self.work / "old.mp4").read_bytes())
+        self.refused_as_input("new", source, source)
+        self.assertEqual([path.read_text() for path in earlier], ["from an earlier run"] * 3)
+
+    def test_another_way_to_write_an_input_video_does_not_get_it_replaced(self):
+        source = self.work / "video-diff.json"  # here the results folder is the folder the command runs in
+        original = (self.work / "old.mp4").read_bytes()
+        self.addCleanup(source.unlink, missing_ok=True)
+        # A folder that is not there, or a file used as one, means ".." can't be followed until the path is tidied.
+        for side in ("old", "new"):
+            for given, out in (("video-diff.json", "nofolder/.."), ("nofolder/../video-diff.json", "."),
+                               ("old.mp4/../video-diff.json", "."), ("nofolder/../video-diff.json", "nofolder/..")):
+                with self.subTest(side=side, given=given, out=out):
+                    source.write_bytes(original)
+                    self.refused_as_input(side, given, source, "--out", out)
+
+    def test_another_name_for_an_input_video_does_not_get_it_replaced(self):
+        self.out.mkdir()
+        original = (self.work / "old.mp4").read_bytes()
+        result, other = self.out / "video-diff.json", self.work / "other-name.mp4"
+        capitals = self.out / "Video-Diff.JSON"
+        for side in ("old", "new"):
+            with self.subTest(side=side, name="capitals"):
+                capitals.write_bytes(original)
+                # A Mac or Windows disk ignores capitals, so this is the report's own name there. Linux keeps them apart.
+                if result.exists():
+                    self.refused_as_input(side, capitals, capitals)
+                else:
+                    pair = (capitals, "same.mp4") if side == "old" else ("same.mp4", capitals)
+                    self.command(*pair)
+                    self.assertEqual(capitals.read_bytes(), original)
+                    result.unlink()
+                capitals.unlink()
+            with self.subTest(side=side, name="hard link"):
+                result.write_bytes(original)
+                os.link(result, other)  # a second name for the same file
+                self.refused_as_input(side, other, result)
+                other.unlink()
+        for side in ("old", "new"):  # last, because Windows may not allow links
+            with self.subTest(side=side, name="symbolic link"):
+                self.symlink(other, result)  # a link to a video that is in the results folder
+                self.refused_as_input(side, other, other)
+                other.unlink()
 
     def test_a_comment_that_is_not_ours_is_kept(self):
         self.out.mkdir()

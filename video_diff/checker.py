@@ -242,7 +242,8 @@ def scan_picture(video, stream, seconds, folder):
         copies = []
     black = gaps(black_stretches(brightest, times, seconds), seconds)
     rest = {"damaged": damaged, "errors": count_errors(result.stderr),
-            "black": [black_parts(folder / name, BLACK_MIN) for name in ("black.txt", "almost.txt")],
+            "black": [black_parts(folder / name, BLACK_MIN, None if damaged else seconds)
+                      for name in ("black.txt", "almost.txt")],
             "copies": {path.name: path.read_bytes() for path in (folder / name for name in ("gray", "colour", "blocks", "thumbs"))
                        if path.exists() and path.stat().st_size}}
     return gaps(frozen, seconds), at, stops, black, (copies, times), samples, rest
@@ -623,8 +624,7 @@ def check(video):
     # The whole file was just read from start to end. Only look at single places if something about that was odd.
     if rest["damaged"] or stops is not None or last < max(video_seconds * 0.75, video_seconds - 1):
         # Holding the last picture is fine, but a cut-off file looks similar, so the file has to prove it.
-        held = (video_seconds - last > HELD_END
-                and picture_length(video, stream) >= video_seconds - HELD_END)
+        held = picture_length(video, stream) >= video_seconds - HELD_END  # so a clip of a few frames is whole too
         missing = missing_stills(video, stream, video_seconds, last if held else None)
     alone = round(seconds - video_seconds, 2) if audio and stops is None else 0  # sound with no picture
     whole = "PASS", "pictures from start to end"
