@@ -410,6 +410,30 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class NeverStuck(unittest.TestCase):
+    """ffmpeg 9 waited forever on these healthy videos, until the time limit of 10 minutes."""
+
+    def check(self, video, *words):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(tools, "TIMEOUT_SECONDS", 30):
+            path = Path(folder, "clip.mp4")
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", video, *words, "-pix_fmt", "yuv420p", str(path)], check=True)
+            return measure.measure(path)
+
+    def test_only_seven_pictures(self):
+        self.assertEqual(["no_audio"], list(self.check("testsrc2=s=320x180:r=60", "-frames:v", "7")["problems"]))
+
+    def test_one_picture_a_second(self):
+        self.assertEqual(["no_audio"], list(self.check("testsrc2=s=320x180:r=1", "-frames:v", "14")["problems"]))
+
+    def test_a_screen_recording_that_holds_one_picture(self):
+        # Screen recorders save no new pictures while nothing moves.
+        found = self.check("testsrc2=s=320x180:r=30:d=23", "-vf", "select='lt(t,1)+gt(t,21)'")
+        self.assertEqual({"no_audio", "frozen"}, set(found["problems"]))
+        (start, end), = found["problems"]["frozen"]["stretches"]
+        self.assertAlmostEqual(1, start, delta=0.1)
+        self.assertAlmostEqual(21, end, delta=0.1)
+
+
 class FramesWithoutADuration(unittest.TestCase):
     """Chrome writes some frames with no duration; they still take up time in the file."""
 

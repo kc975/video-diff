@@ -290,6 +290,8 @@ def scan_picture(video, stream, seconds, folder, own_end=None):
              f"scale={TINY[0]}:{TINY[1]},format=gray,settb=1/25,setpts=N,fps=25")
     keep_flash = seconds <= decode.COPY_UP_TO
     rate = max(8 / seconds, min(2, 40 / seconds))  # two a second, but never under 8 or over 40
+    # Nor more than the video has. Asking for extra pictures can make ffmpeg 9 wait forever, such as on one picture a second.
+    rate = min(rate, frame_rate(stream) or rate)
     some = f"{start},fps={rate:.4f},scale={SAMPLE[0]}:{SAMPLE[1]},format=rgb24"
     result = play(video, [(index, every, ("-r", "25", "-f", "rawvideo", "small")),
                           (index, some, ("-f", "rawvideo", "samples")),
