@@ -82,6 +82,24 @@ class Basics(CommandCase):
         self.assertEqual(result["status"], "warn")
         self.assertIn("The frame rate changed from 10 to 20 fps.", result["verdict"])
 
+    def test_full_second_of_black_at_the_end_fails_while_fade_passes(self):
+        ffmpeg("-i", self.work / "old.mp4", "-vf", "drawbox=color=black:t=fill:enable='gte(t,4)'",
+               "-r", "20", *CLIP, self.work / "black-tail.mp4")
+        done = self.command("old.mp4", "black-tail.mp4", "--no-pictures", "--json", code=1)
+        result = json.loads(done.stdout)
+        self.assertEqual([p["id"] for p in result["new_problems"]], ["black"])
+        ffmpeg("-i", self.work / "old.mp4", "-vf", "fade=t=out:st=4:d=1", *CLIP, self.work / "fade-tail.mp4")
+        done = self.command("old.mp4", "fade-tail.mp4", "--no-pictures", "--json", code=0)
+        self.assertEqual(json.loads(done.stdout)["new_problems"], [])
+
+    def test_complete_one_to_three_frame_clips_pass_first_run(self):
+        for frames in (1, 2, 3):
+            with self.subTest(frames):
+                clip = self.work / f"frames{frames}.mp4"
+                ffmpeg("-i", self.work / "old.mp4", "-frames:v", str(frames), "-c", "copy", clip)
+                done = self.command("--new", clip, "--fail-first-run", "--no-pictures", "--json", code=0)
+                self.assertNotIn("cutoff", [p["id"] for p in json.loads(done.stdout)["new_problems"]])
+
     def test_two_names_are_enough(self):
         text = self.command("old.mp4", "broken.mp4", code=1).stdout
         self.assertIn("This change broke the video: the picture is black from 0:02.0 to 0:03.9.", text)

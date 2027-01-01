@@ -12,6 +12,11 @@ LIT = 0.25           # a picture with less than this share visible is a dark des
 TOO_SHORT = 3.0      # a new video under this many seconds is a stopped render, if the old one was longer
 LENGTH_CHANGED = 0.25  # seconds
 RATE_CHANGED = 0.01    # 30 and 29.97 frames a second look the same
+MULTI_STILL_MIN = 2.0      # each newly-frozen shot in a multi-still break must last at least this long
+MULTI_STILL_COUNT = 2      # at least this many newly-frozen shots (not a single end card)
+MULTI_STILL_SECONDS = 6.0  # total newly-frozen time, so two brief cards in a short clip don't trigger it
+MULTI_STILL_SHARE = 0.50   # newly-frozen shots cover at least half the new video
+MULTI_STILL_JUMP = 0.45    # new >=2s still share exceeds old >=1s still share by at least this much
 ALWAYS_BROKEN = ("black", "cutoff")  # a failure even without an old video. No sound or black bars can be on purpose
 ORDER = ("black", "almost_black", "bars", "no_audio", "too_short", "cutoff", "shape", "picture_ends", "flicker",
          "short_flash", "strip_top", "strip_bottom", "strip_left", "strip_right", "frozen", "silence", "almost_silent", "quiet",
@@ -143,9 +148,52 @@ def compare(old, new):
         if flashes:
             groups["new"].append({"id": "short_flash", "level": "WARN",
                                   "text": "a brief picture appears only in the new video", "stretches": flashes})
+    if not any(p["id"] in ("black", "frozen") for p in groups["new"]):
+        extra = multi_still(old, new, moved)
+        if extra:
+            groups["new"].append(extra)
     one_volume(groups, volume)
     groups["new"].sort(key=lambda p: (p["level"] != "FAIL", rank(p["id"])))
     return groups
+
+
+def multi_still(old, new, moved):
+    """Catch a video whose motion broke across several shots under 4 s each.
+
+    Uses hysteresis (comparing >= 2 s stretches in `new` against >= 1 s stretches in `old`) so a
+    slideshow whose pauses grew slightly does not false-alarm, and checks that `old` was moving.
+    """
+    old_still = old.get("still") or []
+    old_black = old.get("black") or []
+    new_still = new.get("still") or []
+    new_long = [s for s in new_still if s[1] - s[0] >= MULTI_STILL_MIN]
+    old_seconds = old.get("picture_seconds") or old.get("seconds") or 0
+    new_seconds = new.get("picture_seconds") or new.get("seconds") or 0
+    if len(new_long) < MULTI_STILL_COUNT or not old_seconds or not new_seconds:
+        return None
+    # Pre-existing black in `old` was not moving footage either.
+    old_static = min(old_seconds, sum(e - s for s, e in old_still) + sum(e - s for s, e in old_black))
+    old_share = old_static / old_seconds
+    new_share = sum(e - s for s, e in new_long) / new_seconds
+    if new_share - old_share < MULTI_STILL_JUMP:
+        return None
+    if moved:
+        # When length changed, require both genuinely added still time (not trimming to existing slides)
+        # and substantial loss of prior moving footage (not merely appending static cards to intact motion).
+        added_still = sum(e - s for s, e in new_long) - old_static
+        old_moving = max(0.0, old_seconds - old_static)
+        new_moving = max(0.0, new_seconds - sum(e - s for s, e in new_still))
+        if (round(added_still, 2) < MULTI_STILL_SECONDS or added_still / new_seconds < MULTI_STILL_SHARE
+                or old_moving <= 0 or new_moving > 0.5 * old_moving):
+            return None
+        newly = new_long
+    else:
+        newly = [s for s in new_long if not covered(s, old_still)
+                 and (s[1] > old_seconds + LENGTH_CHANGED or not nearly_still(old, s))]
+    total = sum(e - s for s, e in newly)
+    if len(newly) >= MULTI_STILL_COUNT and round(total, 2) >= MULTI_STILL_SECONDS and total / new_seconds >= MULTI_STILL_SHARE:
+        return {"id": "frozen", "level": "WARN", "text": "the picture is frozen", "stretches": newly}
+    return None
 
 
 def drop_still(problem, other):
