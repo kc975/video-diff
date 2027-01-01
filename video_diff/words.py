@@ -8,6 +8,7 @@ FIXES = {
     "frozen": "Add movement or a cut, or ignore this if the still picture is on purpose.",
     "shape": "If you did not mean to change this, check the width and height in the export settings. If you did, ignore this.",
     "silence": "Trim the silent part or put sound under it.",
+    "almost_silent": "Check the volume or audio track there, or ignore this if it is quiet on purpose.",
     "cutoff": "The render may have stopped early. Render it again, and check for free disk space.",
     "too_short": "The render may have stopped early. Check its log and the length in its settings.",
     "picture_ends": "Trim the sound, or check that no scene is missing at the end.",

@@ -660,7 +660,7 @@ def check(video):
         ("glitches", "Glitches", *glitches),
         ("whole_file", "Whole file", *whole, {}),
     ]
-    return {"seconds": round(seconds, 2), "width": width, "height": height, "ratio": round(ratio, 4),
+    return {"seconds": round(seconds, 2), "video_seconds": round(video_seconds, 2), "width": width, "height": height, "ratio": round(ratio, 4),
             "fps": frame_rate(stream), "black_parts": rest["black"], "copies": rest["copies"], "sound": heard,
             "colours": [stream.get(name) for name in ("pix_fmt", "color_range", "color_space")],
             "checks": [dict(zip(("id", "name", "status", "detail", "data"), result)) for result in results]}

@@ -86,7 +86,7 @@ Every result has all of these fields, also when something went wrong. Then the l
 - `audio` says what happened to the sound, and is `null` if there was no old video:
   - `old_lufs` and `new_lufs` are how loud each video is. They are `null` without any sound. A difference of 6 dB or more is also in `new_problems`, as `audio_loudness` or as part of `quiet` or `clipping`, unless it fixed a sound that was too quiet or too loud.
   - `changed` is true if it sounds different, such as other music or another voice. Then `later_by` is how many seconds later the same sound comes (negative if it is earlier), or `times` has the parts that are different. `all` is true if that is nearly all of it.
-  - With `"compared": false`, only the loudness was compared, and `why` says why, for example because the length changed. Don't report that as "the sound is the same".
+  - With `"compared": false`, only the loudness was compared, `why` says why (for example because the length changed), and when both videos have audible sound the `verdict` also says the sound was not compared. Don't report that as "the sound is the same".
 - `older_problems` were there before the change. Mention them, but don't fix them unless asked.
 - `pictures`, `page` and `comment` are file names inside the results folder. `page` and `comment` are `null` without `--page` and `--comment`.
 - `out` is that folder, exactly as it was typed, so it can be a relative path. It is `null` if the command itself was wrong. Only the printed JSON has it, not the saved file.

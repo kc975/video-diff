@@ -108,7 +108,7 @@ video-diff old.mp4 out/video.mp4 --page
 | A file that is cut off or damaged, or suddenly under 3 seconds long | Sound that goes on after the picture ends |
 | | A black block that flickers |
 | | Scenes that went almost black |
-| | Sound that is very quiet, or loud enough to distort |
+| | Sound that is very quiet, almost silent in part, or loud enough to distort |
 | | Sound that is at least 6 dB louder or quieter than before |
 
 If the picture changed and nothing it can see explains why, it says so and shows you the biggest changes, because a person can spot things this can't. It does that next to a sound problem too.
@@ -304,7 +304,7 @@ jobs:
 - **It hears that the sound is different, not whether it is right.** So other music never fails the check. It compares how the sound is spread from low to high, not words or tunes:
   - **False alarms:** none in 1,238 tries with 146 sounds (music, voices, ringtones and noise), each saved again in 7 to 15 ways, such as AAC, MP3, Opus and one channel. The limits were adjusted on 27 of those sounds, and the other 119 were new to it. Strong effects, such as a lot of extra bass or squeezing loud and quiet parts together, can count as other sound.
   - **What it can miss:** a change shorter than about half a second, quiet music that is gone from under a louder voice, a steady hum or noise that only moved, and one short word that the same voice says in another way.
-  - **If the length changed,** only the loudness is compared.
+  - **If the length changed,** sound is compared across matched scenes when enough of them line up (and compared normally if only the container length changed while the picture kept its length). When sound cannot be compared, the summary says so explicitly.
   - **Both channels are mixed into one,** so it does not notice if only the left or right one is lost.
 - **A different length does not fail,** unless the new video is suddenly under 3 seconds long.
 - **Lining up scenes after a length change can go wrong.** It found all 26 known changes in 29 test pairs cut together from real renders, without a false alarm. But its limits were adjusted on those same videos, so expect mistakes on yours. Watch the video once, because:

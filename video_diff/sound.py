@@ -32,6 +32,16 @@ SEARCH = 1200        # steps to try every shift on, or a long video would take l
 EXPLAINS = 0.5       # the shifted sound has to be at least this much closer than the unshifted one
 FAINT_LUFS = -45     # hardly anyone hears a sound this quiet, so changes below it do not count
 LOUDER = 6.0         # dB. A change in volume that everyone notices
+NEAR_SILENCE_DB = -38.0  # RMS dB below which a sudden drop counts as almost silent
+DROP_DB = 18.0       # dB quieter than both the old video there and the rest of the new video
+DROP_WINDOW = 10     # steps (0.5 s) to average power over when looking for near-silence drops
+DROP_MIN = 0.8       # seconds: same minimum length as a silent gap
+SCENE_SLACK = 4      # steps (0.2 s) either side to absorb scene_align's frame sampling step
+MIN_ALIGNED_SHARE = 0.25  # at least this share of the shorter video must line up in matched scenes
+MIN_LONGER_SHARE = 0.20   # and at least this share of the longer video
+MIN_ALIGNED_SECONDS = 2.0 # and at least this many seconds
+SCENE_GAP = 0.25     # seconds: adjacent matched scenes closer than this with the same shift join into one block
+SAME_LENGTH = 0.25   # seconds: a matched scene whose own length changed more than this is skipped
 
 
 def band_job():
@@ -180,6 +190,221 @@ def how_much(old, new):
     if not change:
         return ""
     return f"{abs(change):.1f} dB {'louder' if change > 0 else 'quieter'} than before ({lufs(old):.1f} LUFS \u2192 {lufs(new):.1f} LUFS)"
+
+
+def step_powers(rows):
+    """Exact RMS power per step, from the softened per-band strengths (10^(dB/30) cubed = 10^(dB/10))."""
+    steps = len(rows) // BANDS
+    return [sum(value ** 3 for value in rows[step * BANDS:(step + 1) * BANDS]) for step in range(steps)]
+
+
+def window_db(prefix, start):
+    """RMS level in dB over DROP_WINDOW steps starting at `start`, from a prefix sum of step powers."""
+    mean = (prefix[start + DROP_WINDOW] - prefix[start]) / DROP_WINDOW
+    return 10 * math.log10(mean) if mean > 1e-12 else -120.0
+
+
+def near_silences(old, new, shift=0, scale=None, ref_db=None, first=0, last=None):
+    """Return [start, end] in seconds where the new sound suddenly drops into near-silence compared to the old one."""
+    osteps, nsteps = len(old) // BANDS, len(new) // BANDS
+    first, last = max(0, first), nsteps if last is None else min(nsteps, last)
+    if last - first < DROP_WINDOW:
+        return []
+    if scale is None:
+        was, now = lined_up(old, new, shift, first, last)
+        scale = volume(was, now)
+    if scale <= 0:
+        return []
+    old_pref = list(accumulate(step_powers(old), initial=0.0))
+    new_pref = list(accumulate(step_powers(new), initial=0.0))
+    if ref_db is None:
+        all_db = [window_db(new_pref, i) for i in range(0, nsteps - DROP_WINDOW + 1)]
+        if not all_db:
+            return []
+        ref_db = sorted(all_db)[int(len(all_db) * 0.9)]
+    gain_db = 30.0 * math.log10(scale)
+    flagged = []
+    for i in range(first, last - DROP_WINDOW + 1):
+        oi = i - shift
+        if oi < 0 or oi + DROP_WINDOW > osteps:
+            flagged.append(False)
+            continue
+        ndb = window_db(new_pref, i)
+        odb = window_db(old_pref, oi) + gain_db
+        flagged.append(ndb <= NEAR_SILENCE_DB and ndb <= ref_db - DROP_DB and (ndb - odb) <= -DROP_DB)
+    parts, start = [], None
+    for offset, ok in enumerate([*flagged, False]):
+        if ok and start is None:
+            start = first + offset
+        elif not ok and start is not None:
+            end = first + offset - 1 + DROP_WINDOW
+            if (end - start) * STEP >= DROP_MIN:
+                parts.append([round(start * STEP, 1), round(end * STEP, 1)])
+            start = None
+    return parts
+
+
+def matched_blocks(alignment, old_steps, new_steps):
+    """Merge contiguous matched scenes of steady length and shift into (old_start, old_end, new_start, new_end) blocks."""
+    kept = []
+    for scene in alignment.scenes:
+        if not scene.old_span or not scene.new_span:
+            continue
+        os_, oe = scene.old_span
+        ns, ne = scene.new_span
+        if abs((oe - os_) - (ne - ns)) > SAME_LENGTH or min(oe - os_, ne - ns) < WINDOW * STEP:
+            continue
+        if kept:
+            pos, poe, pns, pne = kept[-1]
+            same_shift = abs(round((ns - os_) / STEP) - round((pns - pos) / STEP)) <= SLACK
+            if same_shift and os_ - poe <= SCENE_GAP and ns - pne <= SCENE_GAP:
+                kept[-1] = (pos, oe, pns, ne)
+                continue
+        kept.append((os_, oe, ns, ne))
+    old_max, new_max = old_steps * STEP, new_steps * STEP
+    return [(max(0.0, os_), min(old_max, oe), max(0.0, ns), min(new_max, ne))
+            for os_, oe, ns, ne in kept if min(min(old_max, oe) - max(0.0, os_), min(new_max, ne) - max(0.0, ns)) >= WINDOW * STEP]
+
+
+def refine_shift(old_scaled, new, nominal, first, last):
+    """Find the shift within +-SCENE_SLACK of `nominal` where this block matches best."""
+    def score(shift):
+        more, most_here = difference(*lined_up(old_scaled, new, shift, first, last))
+        return (more / most_here if most_here else 1.0, abs(shift - nominal))
+
+    return min(range(nominal - SCENE_SLACK, nominal + SCENE_SLACK + 1), key=score)
+
+
+def align_blocks(was, now, alignment):
+    """Return (scale, [(first, last, best_shift), ...]) for the comparable matched blocks, or (1.0, [])."""
+    blocks = matched_blocks(alignment, len(was) // BANDS, len(now) // BANDS)
+    matched_sec = sum(min(oe - os_, ne - ns) for os_, oe, ns, ne in blocks)
+    min_dur = min(len(was), len(now)) // BANDS * STEP
+    max_dur = max(len(was), len(now)) // BANDS * STEP
+    if matched_sec < max(MIN_ALIGNED_SECONDS, MIN_ALIGNED_SHARE * min_dur, MIN_LONGER_SHARE * max_dur):
+        return 1.0, []
+    all_was, all_now = array("f"), array("f")
+    spans = []
+    for os_, oe, ns, ne in blocks:
+        na, nb = round(ns / STEP), min(round(ne / STEP), len(now) // BANDS)
+        nominal = round((ns - os_) / STEP)
+        part_was, part_now = lined_up(was, now, nominal, na, nb)
+        if len(part_now) < WINDOW * BANDS:
+            continue
+        all_was.extend(part_was)
+        all_now.extend(part_now)
+        spans.append((na, nb, nominal))
+    if not spans:
+        return 1.0, []
+    scale = volume(all_was, all_now)
+    scaled = array("f", (value * scale for value in was))
+    return scale, [(na, nb, refine_shift(scaled, now, nominal, na, nb)) for na, nb, nominal in spans]
+
+
+def compare_aligned(old, new, alignment):
+    """Compare what you hear when the picture length changed, using the scenes that lined up."""
+    loud = {"old_lufs": lufs(old), "new_lufs": lufs(new)}
+    found = {"compared": False, "why": "", "changed": False, **loud, "later_by": 0.0, "times": [], "all": False}
+    was, now = old.get("sound"), new.get("sound")
+    if None in loud.values() or min(loud.values()) < FAINT_LUFS:
+        return {**found, "why": "one of the videos has no sound that you can hear"}
+    if not was or not now:
+        return {**found, "why": "the sound of one of the videos could not be split into bands"}
+    if min(len(was), len(now)) < WINDOW // 2 * BANDS:
+        return {**found, "why": "the sound is too short"}
+    if not alignment or not alignment.scenes:
+        return {**found, "why": "the length changed"}
+    was, now = smooth(was), smooth(now)
+    # Continuous audio anchored at t=0 (for example, trimming the end or retiming over the same music) matches directly.
+    if not changed_parts(was, now, 0)[0]:
+        return {**found, "compared": True}
+    scale, spans = align_blocks(was, now, alignment)
+    if not spans:
+        return {**found, "why": "the length changed"}
+    scaled = array("f", (value * scale for value in was))
+    # Compute window sums per block, using one global `usual` threshold across all matched blocks.
+    block_tries, all_nominal = [], []
+    for na, nb, best in spans:
+        length = nb - na
+        width = min(WINDOW, length)
+        starts = range(0, length - width + 1, HOP)
+        tries = []
+        for lag in range(best - SLACK, best + SLACK + 1):
+            p_was, p_now = lined_up(scaled, now, lag, na, nb)
+            head = (max(na, lag, 0) - na) * BANDS
+            tail = length * BANDS - head - len(p_now)
+            tries.append([array("d", accumulate(chain(repeat(0.0, head), numbers, repeat(0.0, tail)), initial=0.0))[::BANDS]
+                          for numbers in (map(abs, map(sub, p_was, p_now)), map(max, p_was, p_now))])
+        strengths = [[whole[at + width] - whole[at] for at in starts] for _, whole in tries]
+        all_nominal.extend(strengths[SLACK])
+        block_tries.append((na, nb, width, starts, tries, strengths))
+    if not all_nominal:
+        return {**found, "why": "the length changed"}
+    usual = sorted(all_nominal)[int(len(all_nominal) * 0.9)]
+    nsteps = len(now) // BANDS
+    heard, parts = [], []
+    for na, nb, width, starts, tries, strengths in block_tries:
+        middle = width / 2
+        for number, at in enumerate(starts):
+            shares = [(apart[at + width] - apart[at]) / strength[number] for (apart, _), strength in zip(tries, strengths)
+                      if strength[number] > HUSH * usual]
+            share = min(shares) if len(shares) == len(tries) else None
+            if share is None:
+                continue
+            heard.append(share)
+            if share < OTHER_SOUND:
+                continue
+            start = (na + at + middle) * STEP
+            end = start
+            if parts and start - parts[-1][1] <= JOIN:
+                parts[-1][1] = end
+            else:
+                parts.append([start, end])
+    parts = [[round(max(0.0, start - HOP * STEP / 2), 1), round(min(nsteps * STEP, end + HOP * STEP / 2), 1)]
+             for start, end in parts]
+    diff_share = sum(share >= OTHER_SOUND for share in heard) / len(heard) if heard else 0.0
+    return {**found, "compared": True, "changed": bool(parts), "times": parts, "all": diff_share >= NEARLY_ALL}
+
+
+def dropouts(old, new, audio, alignment=None):
+    """Return [start, end] stretches where the new sound suddenly dropped into near-silence compared to the old one."""
+    if not audio or not audio["compared"] or audio["later_by"]:
+        return []
+    was, now = old.get("sound"), new.get("sound")
+    if not was or not now:
+        return []
+    if alignment is None:
+        drops = near_silences(was, now)
+        if not drops:
+            return []
+        if audio["all"]:
+            # A full audio swap can happen to have a quiet moment; only call it a dropout if the rest still matches.
+            s_was, s_now = smooth(was), smooth(now)
+            w_old, w_new = lined_up(s_was, s_now, 0, 0, len(s_now) // BANDS)
+            scale = volume(w_old, w_new)
+            found = windows(array("f", (v * scale for v in s_was)), s_now, 0)
+            middle = min(WINDOW, len(s_now) // BANDS) / 2
+            outside = [share for number, share in enumerate(found)
+                       if share is not None and not any(a <= (number * HOP + middle) * STEP <= b for a, b in drops)]
+            if outside and sum(share >= OTHER_SOUND for share in outside) / len(outside) >= NEARLY_ALL:
+                return []
+        return drops
+    if audio["all"]:
+        return []
+    s_was, s_now = smooth(was), smooth(now)
+    scale, spans = align_blocks(s_was, s_now, alignment)
+    if not spans:
+        return []
+    new_pref = list(accumulate(step_powers(now), initial=0.0))
+    nsteps = len(now) // BANDS
+    all_db = [window_db(new_pref, i) for i in range(0, max(0, nsteps - DROP_WINDOW + 1))]
+    if not all_db:
+        return []
+    ref_db = sorted(all_db)[int(len(all_db) * 0.9)]
+    drops = []
+    for na, nb, best in spans:
+        drops.extend(near_silences(was, now, best, scale, ref_db, na, nb))
+    return sorted(drops)
 
 
 def compare(old, new, moved):

@@ -13,8 +13,13 @@ LENGTH_CHANGED = 0.25  # seconds
 RATE_CHANGED = 0.01    # 30 and 29.97 frames a second look the same
 ALWAYS_BROKEN = ("black", "cutoff")  # a failure even without an old video. No sound or black bars can be on purpose
 ORDER = ("black", "almost_black", "bars", "no_audio", "too_short", "cutoff", "shape", "picture_ends", "flicker",
-         "strip_top", "strip_bottom", "strip_left", "strip_right", "frozen", "silence", "quiet", "clipping",
-         "audio_loudness")
+         "strip_top", "strip_bottom", "strip_left", "strip_right", "frozen", "silence", "almost_silent", "quiet",
+         "clipping", "audio_loudness")
+SKIP_REASONS = {
+    "the length changed": "length changed",
+    "the sound of one of the videos could not be split into bands": "could not be split into bands",
+    "the sound is too short": "too short",
+}
 
 
 def size_of(video):
@@ -23,6 +28,14 @@ def size_of(video):
 
 def other_length(old, new):
     return abs(old["seconds"] - new["seconds"]) > LENGTH_CHANGED
+
+
+def video_seconds(video):
+    return video.get("video_seconds", video["seconds"])
+
+
+def other_picture_length(old, new):
+    return abs(video_seconds(old) - video_seconds(new)) > LENGTH_CHANGED
 
 
 def match_stretches(old, new, moved):
@@ -73,7 +86,7 @@ def compare(old, new):
     if new["seconds"] < TOO_SHORT <= old["seconds"]:
         after["too_short"] = {"id": "too_short", "level": "FAIL", "stretches": None,
                               "text": f"the video is only {new['seconds']:g}s long, it was {old['seconds']:g}s"}
-    moved = other_length(old, new)
+    moved = other_picture_length(old, new)
     was_dark = before.pop("almost_black", {"stretches": []})["stretches"]
     if "almost_black" in after:  # a dark title card is fine, so only count parts where most of the picture went missing
         left = []
@@ -149,16 +162,48 @@ def one_volume(groups, volume):
             groups["new"] = [p for p in groups["new"] if p["id"] != "audio_loudness"]
 
 
-def compare_sound(old, new, groups):
+def compare_sound(old, new, groups, alignment=None):
     """What sound.compare() found, without the parts that a pause which came or went already explains."""
-    found = sound.compare(old, new, other_length(old, new))
-    pauses = [s for p in groups["new"] + groups["fixed"] if p["id"] == "silence" for s in p["stretches"]]
+    found = (sound.compare_aligned(old, new, alignment) if alignment is not None
+             else sound.compare(old, new, other_picture_length(old, new)))
+    silences = [s for p in groups["new"] + groups["fixed"] if p["id"] == "silence" for s in p["stretches"]]
+    drops = [d for d in sound.dropouts(old, new, found, alignment) if not covered(d, silences)]
+    if drops:
+        groups["new"] = [p for p in groups["new"] if p["id"] != "almost_silent"]
+        groups["new"].append({"id": "almost_silent", "level": "WARN", "text": "the sound is almost silent", "stretches": drops})
+        groups["new"].sort(key=lambda p: (p["level"] != "FAIL", rank(p["id"])))
+    pauses = [s for p in groups["new"] + groups["fixed"] if p["id"] in ("silence", "almost_silent") for s in p["stretches"]]
     left = [part for part in found["times"] if not covered(part, pauses)]
     return {**found, "times": left, "all": found["all"] and left == found["times"], "changed": bool(left or found["later_by"])}
 
 
 def rank(key):
     return ORDER.index(key) if key in ORDER else len(ORDER)
+
+
+def verdict_for(groups, audio, old, new):
+    """Return (status, exit_code, verdict) from the problem groups and audio comparison."""
+    status, notes = "ok", extra_notes(groups, old, new)
+    verdict = f"Nothing got worse.{sound_not_compared(audio)} {notes}"
+    if groups["new"]:
+        status = "fail" if groups["new"][0]["level"] == "FAIL" else "warn"  # failures come first
+        lead = "This change broke the video" if status == "fail" else "Worth a look"
+        verdict = f"{lead}: {sentence(groups['new'][0])}{and_more(groups['new'])}.{sound_note(audio)} {rate_change(old, new)}"
+    elif audio["changed"]:
+        status = "changed"
+        verdict = f"The sound changed{sound.what_changed(audio)}. No problem was found automatically, so listen to it once. {notes}"
+    elif other_length(old, new):  # scenes_compared() has more to say if the scenes can be lined up
+        status = "changed"
+        verdict = f"The video is a different length. No problem was found automatically, so watch it once.{sound_not_compared(audio)} {notes}"
+    return status, 1 if status == "fail" else 0, verdict.strip()
+
+
+def compare_aligned_sound(result, old, new, alignment):
+    """Re-run sound comparison once scenes have been lined up after a picture length change."""
+    groups = {name: list(items) for name, items in result["groups"].items()}
+    audio = compare_sound(old, new, groups, alignment)
+    status, code, verdict = verdict_for(groups, audio, old, new)
+    return {**result, "status": status, "exit_code": code, "verdict": verdict, "groups": groups, "audio": audio}
 
 
 def judge(old, new, note="", strict=False):
@@ -181,25 +226,26 @@ def judge(old, new, note="", strict=False):
                 "groups": {"new": found, "fixed": [], "existing": []}}
     groups = compare(old, new)
     audio = compare_sound(old, new, groups)
-    status, notes = "ok", extra_notes(groups, old, new)
-    verdict = f"Nothing got worse. {notes}"
-    if groups["new"]:
-        status = "fail" if groups["new"][0]["level"] == "FAIL" else "warn"  # failures come first
-        lead = "This change broke the video" if status == "fail" else "Worth a look"
-        verdict = f"{lead}: {sentence(groups['new'][0])}{and_more(groups['new'])}.{sound_too(audio)} {rate_change(old, new)}"
-    elif audio["changed"]:  # that is never known if the length changed too
-        status = "changed"
-        verdict = f"The sound changed{sound.what_changed(audio)}. No problem was found automatically, so listen to it once. {notes}"
-    elif other_length(old, new):  # scenes_compared() has more to say if the scenes can be lined up
-        status = "changed"
-        verdict = f"The video is a different length. No problem was found automatically, so watch it once. {notes}"
-    return {"status": status, "exit_code": 1 if status == "fail" else 0, "verdict": verdict.strip(), "note": "",
-            "groups": groups, "audio": audio}
+    status, code, verdict = verdict_for(groups, audio, old, new)
+    return {"status": status, "exit_code": code, "verdict": verdict, "note": "", "groups": groups, "audio": audio}
 
 
 def sound_too(audio):
     """One more sentence for a verdict that is about something else."""
     return f" What you hear changed too{sound.what_changed(audio)}, so listen to it once." if audio and audio["changed"] else ""
+
+
+def sound_not_compared(audio):
+    """Say so if both videos have sound, yet what you hear could not be compared."""
+    if not audio or audio["compared"]:
+        return ""
+    short = SKIP_REASONS.get(audio["why"])
+    return f" The sound was not compared ({short}), so listen to it once." if short else ""
+
+
+def sound_note(audio):
+    """Either what changed in the sound, or a reminder that it could not be compared."""
+    return sound_too(audio) or sound_not_compared(audio)
 
 
 def and_more(problems):
@@ -212,7 +258,7 @@ def looks_different(result, old, new, times, pictures):
         "look at " + " and ".join(filter(None, [", ".join(clocks(*times)[:-1]), clocks(*times)[-1]])))
     if result["groups"]["new"]:  # such as lost sound, which is worse, so that stays the headline
         return {**result, "verdict": f"{result['verdict']} The picture changed too, so {look}."}
-    verdict = (f"The video looks different. No problem was found automatically, so {look}.{sound_too(result.get('audio'))} "
+    verdict = (f"The video looks different. No problem was found automatically, so {look}.{sound_note(result.get('audio'))} "
                f"{extra_notes(result['groups'], old, new)}").strip()
     return {**result, "status": "changed", "verdict": verdict}
 
@@ -234,7 +280,8 @@ def scenes_compared(result, old, new, found, pictures, longest):
     lead = f"The video looks different: {', '.join(counts)}" if counts else "Timing only: no scene looks different"
     if len(lines) == 1:  # then it fits in the verdict
         lead, result["lines"] = lines[0], []
-    verdict = f"{lead}. No problem was found automatically, so {look}watch it once. {extra_notes(result['groups'], old, new)}"
+    verdict = (f"{lead}. No problem was found automatically, so {look}watch it once.{sound_note(result.get('audio'))} "
+               f"{extra_notes(result['groups'], old, new)}")
     return {**result, "status": "changed", "verdict": verdict.strip()}
 
 

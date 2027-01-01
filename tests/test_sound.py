@@ -201,10 +201,50 @@ class OtherSound(SoundCase):
         data, *_ = self.compare(short, long)
         self.assertEqual(("ok", ["silence"], False, 0), (data["status"], self.ids(data, "fixed_problems"), data["audio"]["changed"], data["audio"]["later_by"]))
 
-    def test_it_says_that_it_did_not_compare_a_video_of_another_length(self):
-        data, *_ = self.compare(self.film("music"), self.with_sound([INTRO] + SCENES))
-        self.assertEqual((False, "the length changed", False), tuple(data["audio"][key] for key in ("compared", "why", "changed")))
+    def test_late_sound_that_makes_the_file_longer_is_still_caught(self):
+        """Delaying the audio without trimming pads the container duration, while the picture keeps its length."""
+        delayed = self.folder / "delayed-longer.mp4"
+        ffmpeg("-i", self.video(SCENES), "-i", self.folder / "music-20.wav", "-filter_complex", "[1:a]adelay=400:all=1[a]",
+               "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-b:a", "160k", delayed)
+        found = self.assert_changed("The sound changed: it comes 0.4s later than before", self.film("music"), delayed)
+        self.assertEqual((0.4, []), (found["later_by"], found["times"]))
+
+    def test_near_silence_drop_is_a_warning(self):
+        """A sudden drop to almost silent can still have brief peaks above -40 dB, so silencedetect misses it."""
+        dropped = self.film("music", change="volume=0.05:enable='between(t,2,5)'")
+        data, comment, html, printed = self.compare(self.film("music"), dropped)
+        self.assertEqual(("warn", ["almost_silent"], True, False), (data["status"], self.ids(data), data["audio"]["compared"], data["audio"]["changed"]))
+        for text in (data["verdict"], comment, printed, html.words):
+            self.assertIn("the sound is almost silent from 0:0", text)
+        self.assertEqual(1, len(html.having("card")))
+
+    def test_other_sound_after_a_length_change_is_still_caught(self):
+        data, comment, html, printed = self.compare(self.film("music"), self.with_sound([INTRO] + SCENES))
+        self.assertEqual((True, "", True), tuple(data["audio"][key] for key in ("compared", "why", "changed")))
+        for text in (data["verdict"], comment, printed, html.words):
+            self.assertIn("What you hear changed too", text)
+            self.assertIn("listen to it once", text)
+
+    def test_same_sound_after_a_length_change_is_no_audio_change(self):
+        intro = self.folder / "intro-sound.mp4"
+        ffmpeg("-i", self.video([INTRO]), "-f", "lavfi", "-i", "sine=f=220:r=44100:d=2", "-af", "volume=-20dB",
+               "-c:v", "copy", "-c:a", "aac", "-ac", "2", "-ar", "44100", intro)
+        extended = self.folder / "music-with-intro.mp4"
+        ffmpeg("-i", intro, "-i", self.film("music"), "-filter_complex", "[0:v][0:a][1:v][1:a]concat=n=2:v=1:a=1[v][a]",
+               "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", "-b:a", "160k", extended)
+        data, comment, *_ = self.compare(self.film("music"), extended)
+        self.assertEqual((True, "", False), tuple(data["audio"][key] for key in ("compared", "why", "changed")))
         self.assertNotIn("sound changed", data["verdict"])
+        self.assertNotIn("sound was not compared", comment)
+
+    def test_uncomparable_length_change_says_sound_was_not_compared(self):
+        from video_diff import cli, scene_align
+        with mock.patch.object(cli, "align_videos", side_effect=scene_align.CannotAlign("ffmpeg took longer than 600 seconds")):
+            data, comment, html, printed = self.compare(self.film("music"), self.with_sound([INTRO] + SCENES))
+        self.assertEqual((False, "the length changed", False), tuple(data["audio"][key] for key in ("compared", "why", "changed")))
+        for text in (data["verdict"], printed, html.words):
+            self.assertIn("The sound was not compared (length changed), so listen to it once.", text)
+        self.assertIn("The sound was not compared \\(length changed\\), so listen to it once.", comment)
 
 
 class TheNumbers(unittest.TestCase):
@@ -256,7 +296,9 @@ class WithoutBands(SoundCase):
         self.assertEqual(sound.lufs(whole), sound.lufs(checked))
         self.assertTrue(whole["sound"])
         self.assertFalse(checked["sound"])
-        self.assertEqual("ok", compare.judge(whole, checked)["status"])
+        result = compare.judge(whole, checked)
+        self.assertEqual("ok", result["status"])
+        self.assertIn("The sound was not compared (could not be split into bands), so listen to it once.", result["verdict"])
 
 
 if __name__ == "__main__":
