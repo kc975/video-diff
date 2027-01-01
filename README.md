@@ -123,6 +123,7 @@ A new run replaces the results of the last one in the same folder. The terminal 
 - **A brief picture** can be one blank frame, or a logo that is missing for one frame. The message gives the time to the millisecond, and a before/after picture shows it.
 - **Several shorter shots that stopped moving** means at least two still shots of 2 seconds or more, which add up to at least 6 seconds and half of the video. It is reported as a frozen picture.
 - **Slides that lost their animations** are also reported as frozen. The old video moved at least 3 separate times, and the new one of the same length only jumps from one still to the next. Replacing every fade with a hard cut on purpose warns too.
+- **A screen recording or slides that get stuck** are reported as frozen, even if the old video held still a lot too, when the old one changed clearly at least twice during that time and the new one not at all.
 - **A fade-out** at the end is not black. A full second of flat black after it is.
 - **A healthy clip of only one to three pictures** is not called damaged. It still fails if it is suddenly under 3 seconds long.
 

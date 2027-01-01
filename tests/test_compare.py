@@ -140,6 +140,23 @@ class Matching(unittest.TestCase):
             self.assertEqual([p["id"] for p in compare.judge(old, new)["groups"]["new"]], ["frozen"])
             self.assertEqual(compare.judge(old, old)["groups"]["new"], [])
 
+    def test_a_mostly_still_recording_that_gets_stuck_is_found(self):
+        def recording(path, x):
+            graph = ("color=0xfcfaf2:s=180x320:r=10:d=24[bg];color=0x283c5a:s=50x200:r=10:d=24[box];"
+                     f"[bg][box]overlay=x='{x}':y=60:shortest=1,format=yuv420p")
+            subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-y", "-filter_complex", graph, "-c:v", "libx264",
+                            "-preset", "ultrafast", "-threads", "2", str(path)], check=True, timeout=120)
+            return measure.measure(path)
+        with tempfile.TemporaryDirectory() as folder:
+            old = recording(Path(folder, "old.mp4"), "10+40*floor(t/6)")  # a new page every 6 s
+            stuck = recording(Path(folder, "stuck.mp4"), "10+40*floor(min(t,7)/6)")  # never gets past the second one
+            new = compare.judge(old, stuck)["groups"]["new"]
+            self.assertEqual([(p["id"], p["stretches"]) for p in new], [("frozen", [[6, 24]])])
+            # One page that stays longer, with the next one shorter, is a change of timing.
+            later = recording(Path(folder, "later.mp4"), "10+40*(gte(t,6)+gte(t,16)+gte(t,18))")
+            self.assertEqual(compare.judge(old, later)["groups"]["new"], [])
+            self.assertEqual(compare.judge(old, old)["groups"]["new"], [])
+
     def test_untrusted_text_is_made_harmless(self):
         text = report.safe("a\n@team <img src=x> [link](http://x.test) #12 `code` |")
         for bad in ("\n", "@team", "<img", "[link", " #1", "http://", " `", " |"):

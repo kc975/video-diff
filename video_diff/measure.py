@@ -47,18 +47,23 @@ def lit(video, stretch):
     return sum(shares) / len(shares) if shares else 0
 
 
+def half_second_steps(video, stretch):
+    """Return how much the picture changed, out of 255, from each half second of this stretch to the next."""
+    start, end = stretch
+    result = run(["ffmpeg", "-v", "error", "-nostdin", *LOCAL_AND_PIPE, "-ss", str(start),
+                  "-i", str(video["path"]), "-map", "0:V:0", "-t", str(max(1, end - start - 0.5)), "-vf",  # not the cut after it
+                  "setpts=PTS-STARTPTS,fps=2,scale=270:480,format=gray,signalstats,"
+                  "metadata=print:key=lavfi.signalstats.YDIF:file=-", "-f", "null", "-"])
+    return [float(value) for value in re.findall(r"YDIF=" + NUMBER, result.stdout)][1:]  # the first has nothing before it
+
+
 def nearly_still(video, stretch):
     """True if the picture hardly moved during this stretch, apart from something short like a word appearing.
 
     The checker only reports 4 seconds without any movement, so one new word can hide a still part or bring it back.
     A slow zoom is different: it moves a little the whole time, so most half seconds show a change.
     """
-    start, end = stretch
-    result = run(["ffmpeg", "-v", "error", "-nostdin", *LOCAL_AND_PIPE, "-ss", str(start),
-                  "-i", str(video["path"]), "-map", "0:V:0", "-t", str(max(1, end - start - 0.5)), "-vf",  # not the cut after it
-                  "setpts=PTS-STARTPTS,fps=2,scale=270:480,format=gray,signalstats,"
-                  "metadata=print:key=lavfi.signalstats.YDIF:file=-", "-f", "null", "-"])
-    steps = [float(value) for value in re.findall(r"YDIF=" + NUMBER, result.stdout)][1:]  # the first has nothing before it
+    steps = half_second_steps(video, stretch)
     return bool(steps) and sum(step < STILL_STEP for step in steps) >= NEARLY_STILL * len(steps)
 
 

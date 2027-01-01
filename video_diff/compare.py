@@ -2,7 +2,7 @@
 from . import sound
 from .checker import STILL_MIN
 from .flash import find as find_flashes
-from .measure import DARK_EDGES, covered, lit, nearly_still, overlap
+from .measure import DARK_EDGES, covered, half_second_steps, lit, nearly_still, overlap
 from .scene_align import describe
 from .words import clock, clocks, plural, sentence
 
@@ -20,6 +20,9 @@ MULTI_STILL_SHARE = 0.50   # newly-frozen shots cover at least half the new vide
 MULTI_STILL_JUMP = 0.45    # new >=2s still share exceeds old >=1s still share by at least this much
 MOVE = 0.2                 # movement this long between still parts is an animation. A hard cut takes no time
 MOVES = 3                  # the old video needs this many of them before losing every one is worth a warning
+CLEAR_STEP = 3.0           # out of 255, per half second: a change this big is a new scene or a lot of new content
+CLEAR_STEPS = 2            # the old video needs this many inside a still part, so one scene that moved in time is not enough
+FLAT_STEP = 0.5            # and the new video no step as big as this, so it shows nothing new at all there
 ALWAYS_BROKEN = ("black", "cutoff")  # a failure even without an old video. No sound or black bars can be on purpose
 ORDER = ("black", "almost_black", "bars", "no_audio", "too_short", "cutoff", "shape", "picture_ends", "flicker",
          "short_flash", "strip_top", "strip_bottom", "strip_left", "strip_right", "frozen", "silence", "almost_silent", "quiet",
@@ -142,8 +145,8 @@ def compare(old, new):
         else:
             groups["existing"].append(now)
     if not moved:  # a part that was still all along is neither new nor fixed
-        for name, other in (("new", old), ("fixed", new)):
-            groups[name] = [p for p in (drop_still(p, other) for p in groups[name]) if p]
+        for name, other, stuck in (("new", old, new), ("fixed", new, None)):
+            groups[name] = [p for p in (drop_still(p, other, stuck) for p in groups[name]) if p]
     if not moved and abs(old["ratio"] / new["ratio"] - 1) <= 0.02:
         flashes = find_flashes(old.get("flash"), new.get("flash"), LENGTH_CHANGED, new.get("picture_seconds"))
         covered_by = [s for p in groups["new"] if p["id"] in ("flicker", "black") for s in (p["stretches"] or ())]
@@ -226,11 +229,22 @@ def motion_gone(old, new):
             "text": "the animation is gone and the picture only jumps from one still to the next. It used to move"}
 
 
-def drop_still(problem, other):
-    """Take out frozen parts that were nearly still in the other video too. None if nothing is left."""
+def left_behind(old, new, stretch):
+    """True if the old video clearly changed more than once during this still part, and the new one not at all."""
+    return (sum(step >= CLEAR_STEP for step in half_second_steps(old, stretch)) >= CLEAR_STEPS
+            and max(half_second_steps(new, stretch), default=FLAT_STEP) < FLAT_STEP)
+
+
+def drop_still(problem, other, stuck=None):
+    """Take out frozen parts that were nearly still in the other video too. None if nothing is left.
+
+    A mostly still video, such as a screen recording, can still move on. So if `stuck`, the video with the problem, is
+    given, a part also stays when it was left behind: see left_behind().
+    """
     if problem["id"] != "frozen":
         return problem
-    left = [s for s in problem["stretches"] if s[1] > other["seconds"] + LENGTH_CHANGED or not nearly_still(other, s)]
+    left = [s for s in problem["stretches"] if s[1] > other["seconds"] + LENGTH_CHANGED or not nearly_still(other, s)
+            or stuck and left_behind(other, stuck, s)]
     return dict(problem, stretches=left) if left else None
 
 
