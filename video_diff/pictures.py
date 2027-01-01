@@ -5,7 +5,7 @@ import tempfile
 from pathlib import Path
 from typing import NamedTuple, Optional
 
-from .compare import other_length, size_of
+from .compare import other_picture_length, size_of
 from .decode import BLOCKS, COLOUR, GRAY, THUMB_SIZE, THUMBS, play, temporary_folder
 from .scene_align import Moment as SceneMoment
 from .tools import LOCAL_AND_PIPE, LOCAL_ONLY, NUMBER, helpers, results, run
@@ -279,7 +279,7 @@ def biggest_changes(old, new, frames=None):
     These are not problems. They only give a person something to look at when no check can explain the change.
     `frames` is a dictionary to keep the frames of those moments in, so they don't have to be read again. See grab_both().
     """
-    if other_length(old, new) or size_of(old) != size_of(new):
+    if other_picture_length(old, new) or size_of(old) != size_of(new):
         return []
     with tempfile.TemporaryDirectory() as folder, helpers(READ_AT_ONCE) as pool:
         def small(name, graph):

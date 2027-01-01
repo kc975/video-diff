@@ -77,9 +77,10 @@ class Matching(unittest.TestCase):
 
     def test_github_reads_codes_before_it_looks_for_names_and_links(self):
         """GitHub turns "&#64;name" into "@name" first, and that into a mention. So this reads the text the way it does."""
-        hostile = "@octocat #12 GH-12 gh-7 www.evil.example http://evil.example a@b.example $x$ [a](b) ![c](d) `e` ~~f~~ &#64;you"
+        hostile = "@octocat #12 GH-12 gh-7 www.evil.example http://evil.example a@b.example $x$ [a](b) ![c](d) `e` ~~f~~ &#64;you " \
+                  "7fd1a60b01f91b314f59955a4e4d4e80d8edf11d 7FD1A60 x@7fd1a60b CVE-2021-44228 ghsa-jfh8-c2jp-5v3q"
         seen = html.unescape(re.sub(r"\\([^\w\s])", r"\1", report.safe(hostile)))
-        for wrong in (r"@\w", r"#\d", r"(?i)gh-\d"):
+        for wrong in (r"@\w", r"#\d", r"(?i)gh-\d", r"(?i)[0-9a-f]{7}", r"(?i)(cve|ghsa)-"):
             self.assertNotRegex(seen, wrong)
         self.assertNotRegex(report.safe(hostile), r"(?i)www\.|://|(?<!\\)[\[\]`~]")
         self.assertEqual(seen.replace("\u200b", ""), hostile, "a reader must still see the same text")

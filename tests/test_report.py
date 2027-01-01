@@ -353,8 +353,9 @@ class Safety(unittest.TestCase):
         found = black()
         policy = next(a["content"] for tag, a in found.tags if a.get("http-equiv") == "Content-Security-Policy")
         code = base64.b64encode(hashlib.sha256(found.scripts[1].encode()).digest()).decode()
-        self.assertIn(f"script-src 'sha256-{code}';", policy)
-        self.assertNotIn("unsafe", policy)
+        rules = dict(rule.split(" ", 1) for rule in policy.split("; "))
+        self.assertEqual({"default-src": "'none'", "script-src": f"'sha256-{code}'", "style-src": "'unsafe-inline'", "img-src": "'self' file:",
+                          "media-src": "'self' file:", "base-uri": "'none'", "form-action": "'none'"}, rules)
 
     def test_nothing_comes_from_the_internet_and_no_folder_leaks(self):
         text = black().text

@@ -87,14 +87,14 @@ footer { padding-block: 24px 48px; color: var(--soft); font-size: 14.5px } foote
 <p>Check that the scene's images and clips exist and load before rendering.</p>
 <img src="example-black.jpg" alt="Before and after at 0:06.2: black 0:05.0 - 0:07.5">
 <details><summary>Everything else</summary>
-<p>Length: 0:15.0 before, 0:15.0 after. Files: old.mp4, new.mp4</p>
+<p>Length: 0:15.0 before, 0:15.0 after. Loudness: -16.7 LUFS before, -16.7 LUFS after. Files: old.mp4, new.mp4</p>
 <p><b>All checks</b></p>
 <div class="table"><table><tr><th>Check</th><th>Before</th><th>After</th><th>What was measured (after)</th></tr><tr><td>Size</td><td>1080x1920</td><td>1080x1920</td><td></td></tr><tr><td>Duration</td><td>PASS</td><td>PASS</td><td>15.00s</td></tr><tr><td>Black bars</td><td>PASS</td><td>PASS</td><td>no steady black bars found</td></tr><tr><td>Audio track</td><td>PASS</td><td>PASS</td><td>found</td></tr><tr><td>Loudness</td><td>PASS</td><td>PASS</td><td>-16.7 LUFS, peak -9.9 dB</td></tr><tr><td>Dead air</td><td>PASS</td><td>PASS</td><td>no silent gap of 0.8s or more</td></tr><tr><td>Frozen picture</td><td>PASS</td><td>PASS</td><td>no still stretch of 4s or more</td></tr><tr><td>Glitches</td><td>PASS</td><td>PASS</td><td>no one-sided strip or flickering black block found</td></tr><tr><td>Whole file</td><td>PASS</td><td>PASS</td><td>pictures from start to end</td></tr><tr><td>Black scenes</td><td>PASS</td><td>FAIL</td><td>5.00s to 7.50s</td></tr></table></div>
 </details>
 </div></div></div>
 <div id="black-json" role="tabpanel" aria-labelledby="black-t2"><h3>For coding agents</h3>
 <pre class="data" tabindex="0" aria-label="video-diff.json"><code>{
-  <span class="name">"video_diff"</span>: <span class="words">"0.1.1"</span>,
+  <span class="name">"video_diff"</span>: <span class="words">"0.2.0"</span>,
   <span class="name">"status"</span>: <span class="words">"fail"</span>,
   <span class="name">"exit_code"</span>: <span class="other">1</span>,
   <span class="name">"verdict"</span>: <span class="words">"This change broke the video: the picture is black from 0:05.0 to 0:07.5."</span>,
@@ -140,6 +140,16 @@ footer { padding-block: 24px 48px; color: var(--soft); font-size: 14.5px } foote
     }
   ],
   <span class="name">"scene_alignment"</span>: <span class="other">null</span>,
+  <span class="name">"audio"</span>: {
+    <span class="name">"compared"</span>: <span class="other">true</span>,
+    <span class="name">"why"</span>: <span class="words">""</span>,
+    <span class="name">"changed"</span>: <span class="other">false</span>,
+    <span class="name">"old_lufs"</span>: -<span class="other">16.7</span>,
+    <span class="name">"new_lufs"</span>: -<span class="other">16.7</span>,
+    <span class="name">"later_by"</span>: <span class="other">0.0</span>,
+    <span class="name">"times"</span>: [],
+    <span class="name">"all"</span>: <span class="other">false</span>
+  },
   <span class="name">"pictures"</span>: [
     <span class="words">"before-after-1.jpg"</span>
   ],
@@ -162,7 +172,7 @@ footer { padding-block: 24px 48px; color: var(--soft); font-size: 14.5px } foote
 </div></div></div>
 <div id="edit-json" role="tabpanel" aria-labelledby="edit-t2"><h3>For coding agents</h3>
 <pre class="data" tabindex="0" aria-label="video-diff.json"><code>{
-  <span class="name">"video_diff"</span>: <span class="words">"0.1.1"</span>,
+  <span class="name">"video_diff"</span>: <span class="words">"0.2.0"</span>,
   <span class="name">"status"</span>: <span class="words">"changed"</span>,
   <span class="name">"exit_code"</span>: <span class="other">0</span>,
   <span class="name">"verdict"</span>: <span class="words">"The video looks different. No problem was found automatically, so check the picture."</span>,
@@ -195,6 +205,16 @@ footer { padding-block: 24px 48px; color: var(--soft); font-size: 14.5px } foote
     }
   ],
   <span class="name">"scene_alignment"</span>: <span class="other">null</span>,
+  <span class="name">"audio"</span>: {
+    <span class="name">"compared"</span>: <span class="other">true</span>,
+    <span class="name">"why"</span>: <span class="words">""</span>,
+    <span class="name">"changed"</span>: <span class="other">false</span>,
+    <span class="name">"old_lufs"</span>: -<span class="other">16.7</span>,
+    <span class="name">"new_lufs"</span>: -<span class="other">16.7</span>,
+    <span class="name">"later_by"</span>: <span class="other">0.0</span>,
+    <span class="name">"times"</span>: [],
+    <span class="name">"all"</span>: <span class="other">false</span>
+  },
   <span class="name">"pictures"</span>: [
     <span class="words">"before-after-1.jpg"</span>
   ],
@@ -219,7 +239,7 @@ footer { padding-block: 24px 48px; color: var(--soft); font-size: 14.5px } foote
 </div></div></div>
 <div id="length-json" role="tabpanel" aria-labelledby="length-t2"><h3>For coding agents</h3>
 <pre class="data" tabindex="0" aria-label="video-diff.json"><code>{
-  <span class="name">"video_diff"</span>: <span class="words">"0.1.1"</span>,
+  <span class="name">"video_diff"</span>: <span class="words">"0.2.0"</span>,
   <span class="name">"status"</span>: <span class="words">"changed"</span>,
   <span class="name">"exit_code"</span>: <span class="other">0</span>,
   <span class="name">"verdict"</span>: <span class="words">"The video looks different: 1 added scene, 1 changed scene. No problem was found automatically, so check the pictures and watch it once. Length changed from 0:15.0 to 0:17.0."</span>,
@@ -390,6 +410,16 @@ footer { padding-block: 24px 48px; color: var(--soft); font-size: 14.5px } foote
       }
     ]
   },
+  <span class="name">"audio"</span>: {
+    <span class="name">"compared"</span>: <span class="other">false</span>,
+    <span class="name">"why"</span>: <span class="words">"the length changed"</span>,
+    <span class="name">"changed"</span>: <span class="other">false</span>,
+    <span class="name">"old_lufs"</span>: -<span class="other">16.7</span>,
+    <span class="name">"new_lufs"</span>: -<span class="other">16.7</span>,
+    <span class="name">"later_by"</span>: <span class="other">0.0</span>,
+    <span class="name">"times"</span>: [],
+    <span class="name">"all"</span>: <span class="other">false</span>
+  },
   <span class="name">"pictures"</span>: [
     <span class="words">"before-after-1.jpg"</span>,
     <span class="words">"before-after-2.jpg"</span>
@@ -417,7 +447,7 @@ footer { padding-block: 24px 48px; color: var(--soft); font-size: 14.5px } foote
 </div></div></div>
 <div id="sound-json" role="tabpanel" aria-labelledby="sound-t2"><h3>For coding agents</h3>
 <pre class="data" tabindex="0" aria-label="video-diff.json"><code>{
-  <span class="name">"video_diff"</span>: <span class="words">"0.1.1"</span>,
+  <span class="name">"video_diff"</span>: <span class="words">"0.2.0"</span>,
   <span class="name">"status"</span>: <span class="words">"fail"</span>,
   <span class="name">"exit_code"</span>: <span class="other">1</span>,
   <span class="name">"verdict"</span>: <span class="words">"This change broke the video: there is no sound (no audio track)."</span>,
@@ -450,6 +480,16 @@ footer { padding-block: 24px 48px; color: var(--soft); font-size: 14.5px } foote
   <span class="name">"older_problems"</span>: [],
   <span class="name">"moments"</span>: [],
   <span class="name">"scene_alignment"</span>: <span class="other">null</span>,
+  <span class="name">"audio"</span>: {
+    <span class="name">"compared"</span>: <span class="other">false</span>,
+    <span class="name">"why"</span>: <span class="words">"one of the videos has no sound that you can hear"</span>,
+    <span class="name">"changed"</span>: <span class="other">false</span>,
+    <span class="name">"old_lufs"</span>: -<span class="other">16.7</span>,
+    <span class="name">"new_lufs"</span>: <span class="other">null</span>,
+    <span class="name">"later_by"</span>: <span class="other">0.0</span>,
+    <span class="name">"times"</span>: [],
+    <span class="name">"all"</span>: <span class="other">false</span>
+  },
   <span class="name">"pictures"</span>: [],
   <span class="name">"page"</span>: <span class="other">null</span>,
   <span class="name">"comment"</span>: <span class="words">"comment.md"</span>
@@ -467,7 +507,7 @@ permissions: {}
 jobs:
   video:
     permissions: { contents: write, pull-requests: write }
-    uses: kc975/video-diff/.github/workflows/check.yml@cd8373d8893ce905b214787a91246b2c8cb127c8
+    uses: kc975/video-diff/.github/workflows/check.yml@c940c9ce5eadd92f416f1a7d023fc74fa53a3b4f
     with:
       render: npm ci &amp;&amp; npx remotion render MyComp out/video.mp4
       video: out/video.mp4</code></pre><button>Copy</button></div>

@@ -11,7 +11,7 @@ import os
 import re
 from urllib.parse import quote
 
-from . import scene_align
+from . import scene_align, sound
 from .pictures import TITLES, Moment
 from .words import FIXES, clock, printable, sentence, span
 
@@ -318,8 +318,8 @@ paint()
 
 PAGE = """<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="script-src 'sha256-{{HASH}}'; connect-src 'none'; object-src 'none'; \
-frame-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; media-src 'self' file:; \
+style-src 'unsafe-inline'; script-src 'sha256-{{HASH}}'; base-uri 'none'; form-action 'none'">
 <title>{{TITLE}}</title><style>{{STYLE}}</style></head><body>
 <header><div class="top"><span class="pill {{TONE}}">{{PILL}}</span><h1>{{VERDICT}}</h1><span class="brand">video-diff</span></div>
 {{NOTE}}<dl class="facts">{{FACTS}}</dl></header>
@@ -379,6 +379,17 @@ def names_folders(paths, folder):
 
 # ---------------------------------------------------------------- what to point at
 
+def sound_card(audio, seconds):
+    """The card that says where the sound is different."""
+    times = audio["times"] if not audio["all"] else []
+    spots = [{"at": start, "start": start, "end": end, "label": f"{clock(start, True)} - {clock(end, True)}"} for start, end in times] or [
+        {"at": 0.0, "start": 0.0, "end": seconds, "label": "Whole video"}]
+    return {"level": "INFO", "title": f"The sound changed{sound.what_changed({**audio, 'times': []})}",
+            "text": "Turn the sound on with M, and choose which of the two videos you hear.",
+            "fix": "If you meant to change this, there is nothing to do.",
+            "spots": [{**spot, "picture": None, "whole": not times} for spot in spots]}
+
+
 def find_cards(result, new, pictures):
     """One card per new problem, then one per other moment worth a look. Each has the spots on the timeline it is about."""
     moments = [Moment(*moment) for moment in result.get("moments", [])]
@@ -418,6 +429,8 @@ def find_cards(result, new, pictures):
         cards.append({"level": problem["level"], "title": text[0].upper() + text[1:],
                       "text": "The old video does not have this scene." if all(new_here) else "",
                       "fix": FIXES.get(problem["id"], ""), "spots": spots})
+    if (result.get("audio") or {}).get("changed"):
+        cards.append(sound_card(result["audio"], new["seconds"]))
     for moment in moments:
         text, note = "The picture looks different here.", result.get("marked")
         place = spot(moment)
@@ -506,11 +519,10 @@ def percent(at, seconds):
 
 def loudness(video):
     """Return (LUFS or None, how to say it)."""
-    checks = {check["id"]: check for check in video.get("checks", [])}
-    lufs = checks.get("loudness", {}).get("data", {}).get("lufs")
+    lufs = sound.lufs(video)
     if lufs is not None:
         return lufs, f"{lufs:.1f} LUFS"
-    track = checks.get("audio_track")
+    track = next((check for check in video.get("checks", []) if check["id"] == "audio_track"), None)
     return None, "unknown" if not track else "silent" if track["data"].get("present") else "no audio"
 
 

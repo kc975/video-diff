@@ -12,6 +12,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
 from .decode import FROM_ZERO, Frames, black_job, black_parts, copy_jobs, notes, play, temporary_folder
+from .sound import BANDS_FILE, band_job, read_bands
 from .tools import LOCAL_ONLY, BadFile, run, say
 
 # All limits here are starting points that worked on real videos, not rules from any platform.
@@ -410,17 +411,27 @@ def glitch_result(copies, times, seconds, bar_sides=""):
         "PASS", "no one-sided strip or flickering black block found", data)
 
 
-def scan_sound(video, stream, seconds):
-    """Listen to the whole track once. Return (mean dB, peak dB, LUFS, silent gaps), or None if it is empty."""
+def scan_sound(video, stream, seconds, folder):
+    """Listen to the whole track once. Return (mean dB, peak dB, LUFS, silent gaps), or None if it is empty.
+
+    What sound.py needs to compare it with another video ends up in `folder`.
+    """
     # Padding to the picture's length means a track that starts late or ends early counts as silence.
     # LUFS is how loud people hear it. Phones play a one-channel track on both speakers, so count it twice.
     # ffmpeg 4.4 (Ubuntu 22.04) stops with an error if the sound isn't put back in its usual format after ebur128.
     filters = ("volumedetect,ebur128=framelog=verbose:dualmono=true,aformat=sample_fmts=fltp,"
                f"aresample=async=1:first_pts=0,apad=whole_dur={seconds:.3f},"
                f"silencedetect=noise={SILENCE_DB}dB:d={MAX_SILENCE}")
-    result = run(["ffmpeg", "-hide_banner", "-nostats", "-nostdin", *LOCAL_ONLY,
-                  "-t", f"{seconds:.3f}", "-i", str(video), "-map", f"0:{stream['index']}",
-                  "-af", filters, "-f", "null", "-"], seconds=seconds)
+
+    def listen(filters):
+        return run(["ffmpeg", "-hide_banner", "-nostats", "-nostdin", *LOCAL_ONLY,
+                    "-t", f"{seconds:.3f}", "-i", str(video), "-map", f"0:{stream['index']}",
+                    "-af", filters, "-f", "null", "-"], folder=folder, seconds=seconds)
+
+    result = listen(f"{filters},{band_job()}")
+    if result.returncode != 0:  # such as a track with an odd number of channels, which can't be mixed into one
+        (folder / BANDS_FILE).unlink(missing_ok=True)
+        result = listen(filters)
     samples = re.findall(r"n_samples: (\d+)", result.stderr)  # ffmpeg can print an extra 0 while it sets up
     if result.returncode == 0 and samples and not any(map(int, samples)):
         return None  # a track with nothing in it is the same as no track
@@ -611,11 +622,12 @@ def check(video):
     audio = next((s for s in sounds if s.get("disposition", {}).get("default")), sounds[0] if sounds else None)
     with temporary_folder() as folder:
         with ThreadPoolExecutor(1) as pool:  # listen while the picture is being watched
-            listening = pool.submit(scan_sound, video, audio, video_seconds) if audio else None
+            listening = pool.submit(scan_sound, video, audio, video_seconds, folder) if audio else None
             frozen, last, stops, dark, (copies, times), samples, rest = scan_picture(video, stream, video_seconds, folder)
             sound = listening.result() if listening else None
         bars = bars_result(samples)
         glitches = glitch_result(copies, times, video_seconds, bars[2].get("side", ""))  # reads from the folder
+        heard = read_bands(folder)
     if stops is None and is_cut_short(video):
         stops = round(last, 2)
     frozen = outside(frozen, dark)
@@ -648,7 +660,7 @@ def check(video):
         ("glitches", "Glitches", *glitches),
         ("whole_file", "Whole file", *whole, {}),
     ]
-    return {"seconds": round(seconds, 2), "width": width, "height": height, "ratio": round(ratio, 4),
-            "fps": frame_rate(stream), "black_parts": rest["black"], "copies": rest["copies"],
+    return {"seconds": round(seconds, 2), "video_seconds": round(video_seconds, 2), "width": width, "height": height, "ratio": round(ratio, 4),
+            "fps": frame_rate(stream), "black_parts": rest["black"], "copies": rest["copies"], "sound": heard,
             "colours": [stream.get(name) for name in ("pix_fmt", "color_range", "color_space")],
             "checks": [dict(zip(("id", "name", "status", "detail", "data"), result)) for result in results]}

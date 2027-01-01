@@ -15,7 +15,8 @@ except ImportError:  # Windows
     fcntl = None
 
 from . import __version__, pictures, report
-from .compare import before_is_a_guess, could_be_another_scene, could_not_check, could_not_line_up, judge, looks_different, other_length, scenes_compared
+from .compare import (before_is_a_guess, compare_aligned_sound, could_be_another_scene, could_not_check, could_not_line_up,
+                      judge, looks_different, other_picture_length, scenes_compared)
 from .measure import NoFile, look_at, measure
 from .scene_align import MAX_SECONDS, CannotAlign, align_videos, match_videos
 from .tools import BadFile, CannotCheck, Stopped, find_tools, helpers, results, say, stop_cleanly
@@ -244,7 +245,7 @@ def compare(args, out):
 
     moments = pictures.choose_moments(result["groups"]["new"], old, new)
     changes, frames, found, why = [], {}, None, ""
-    if old and other_length(old, new):
+    if old and other_picture_length(old, new):
         # The same scene is at another time now, so look up where it was, or "before" would show some other scene.
         # A broken picture is worse news than an edit, so then the scenes are only matched and the edits are left out.
         if any(moment.level == "FAIL" for moment in moments):
@@ -257,10 +258,14 @@ def compare(args, out):
                 else:
                     result = before_is_a_guess(result, unknown or f"only the first {MAX_SECONDS // 60} minutes are read")
             result["matched"] = matched
+            if matched:
+                result = compare_aligned_sound(result, old, new, matched)
         else:
             found, why = line_up(old, new)
             scenes = pictures.scene_moments(found) if found else []
             moments = pictures.placed(moments, found)[:pictures.MAX_PICTURES - len(scenes)] + scenes
+            if found:
+                result = compare_aligned_sound(result, old, new, found)
     elif old and not moments and not same_file:  # a problem you can only hear must not hide a changed picture
         changes = pictures.biggest_changes(old, new, frames)
         moments = [pictures.Moment(at, "BIGGEST CHANGE" if len(changes) == 1 else f"CHANGE {number} OF {len(changes)}")

@@ -5,6 +5,7 @@ from . import __version__
 from .compare import rate_change
 from .page import BOX_NOTE, names_folders, page_text  # noqa: F401  (cli.py uses the last two from here)
 from .pictures import Moment
+from .sound import lufs
 from .words import FIXES, clock, printable, sentence
 
 MARKER = "<!-- video-diff -->"  # .github/workflows/check.yml finds its own comment by this
@@ -38,6 +39,8 @@ def safe(text):
     text = re.sub(r"#(?=\d)", "#" + GAP, text)  # issues
     text = re.sub(r"(?i)(issues|pull|discussions)(\\?/)(?=\d)", rf"\1\2{GAP}", text)  # owner/project/issues/12
     text = re.sub(r"(?i)(gh)-(?=\d)", rf"\1{GAP}-", text)
+    text = re.sub(r"(?i)(cve|ghsa)-(?=\w)", rf"\1{GAP}-", text)  # security advisories
+    text = re.sub(r"(?i)[0-9a-f]{6}(?=[0-9a-f])", rf"\g<0>{GAP}", text)  # commits: 7 or more of these characters in a row
     text = re.sub(r"[\[`~]", lambda sign: f"&#{ord(sign[0])};", text)  # links, pictures and code
     text = re.sub(r"(?i)(www)\.", r"\1&#46;", text.replace("://", "&#58;//"))
     return text.replace("$", f"{GAP}${GAP}").replace("@", "@" + GAP)  # maths, people and mail addresses
@@ -97,9 +100,11 @@ def comment_text(result, old, new, pictures, picture_url="", linked=True):
     details = plain_list("Already there before this change", result["groups"]["existing"])
     details += plain_list("Fixed by this change", result["groups"]["fixed"])
     if old:
+        was, now = lufs(old), lufs(new)
         details += [f"Length: {clock(old['seconds'], True)} before, {clock(new['seconds'], True)} after. "
-                    + (f"Frame rate: {old['fps']:g} fps before, {new['fps']:g} after. " if rate_change(old, new) else "") +
-                    f"Files: {safe(old['path'].name)}, {safe(new['path'].name)}", ""]
+                    + (f"Frame rate: {old['fps']:g} fps before, {new['fps']:g} after. " if rate_change(old, new) else "")
+                    + (f"Loudness: {was:.1f} LUFS before, {now:.1f} LUFS after. " if None not in (was, now) else "")
+                    + f"Files: {safe(old['path'].name)}, {safe(new['path'].name)}", ""]
     details += checks_table(old, new)
     lines += ["", "<details><summary>Everything else</summary>", "", *details, "</details>"]
     return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).rstrip() + "\n"
@@ -129,7 +134,7 @@ def summary(result, old, new, pictures, page, comment):
             "error": printable(result["verdict"]) if result["status"] == "error" else None, "old": video(old), "new": video(new),
             "new_problems": problems("new"), "fixed_problems": problems("fixed"), "older_problems": problems("existing"),
             "moments": [place(Moment(*moment)) for moment in result.get("moments", [])],
-            "scene_alignment": alignment(result),
+            "scene_alignment": alignment(result), "audio": result.get("audio"),
             "pictures": [name for name, _ in pictures], "page": page, "comment": comment}
 
 

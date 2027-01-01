@@ -21,6 +21,8 @@ JPEG = b"\xff\xd8\xff" + bytes(100) + b"\xff\xd9"
 GAP = "\u200b"
 SITE, PROJECT, NUMBER, COMMIT = "https://github.test", "someone/project", "12", "c" * 40
 PICTURES = f"{SITE}/{PROJECT}/blob/video-diff-pictures/pr-{NUMBER}/{COMMIT}/"
+SHA = "7fd1a60b01f91b314f59955a4e4d4e80d8edf11d"
+COMMIT_OR_ADVISORY = r"(?i)[0-9a-f]{7}|(?:cve|ghsa)\\?-\w"  # GitHub makes a link of these on its own
 FAILED = "\u274c Could not check this change. See the workflow run for details."
 
 
@@ -105,13 +107,18 @@ class ReceivedFiles(StepCase):
             "https\\://evil.example", "https:\\//evil.example", "GH\\-12", "\\#12", "\\$x$", "\\/merge", "\\&#91;x]", "\\`x`", "\\&",
             "other/project/issues/1", "other/project/pull/2", "other/project/pull/2/files", "other/project/discussions/3", "OTHER/PROJECT/ISSUES/1",
             "other/project/issues&#47;1", "other/project/issues\\/1", "other/project/issues/&#49;", "other/project/issues/&#8203;1",
-            "other/project/pull&sol;2", "see other/project/issues/1#issuecomment-2")
+            "other/project/pull&sol;2", "see other/project/issues/1#issuecomment-2",
+            SHA, SHA[:7], SHA.upper(), SHA + SHA[:24], "abcdef" + SHA[:7], "a" + SHA, f"({SHA[:7]})", f"x_{SHA[:7]}.mp4", f"someone@{SHA}",
+            f"other/project@{SHA}", f"{SHA[:7]}...{SHA[:9]}", SHA[:6] + "&#8203;" + SHA[6:], SHA[:3] + "&#x31;" + SHA[3:], "0123456789",
+            "CVE-2021-44228", "cve-2021-44228", "CVE\\-2021-44228", "CVE&#45;2021-44228", "&#67;VE-2021-44228", "GHSA-jfh8-c2jp-5v3q",
+            "ghsa-jfh8-c2jp-5v3q", "GHSA&hyphen;jfh8-c2jp-5v3q", "GHSA\\-jfh8-c2jp-5v3q")
         for line in hostile:
             with self.subTest(line):
                 for left in self.lines("", line, ""):
                     self.assertNotRegex(left, r"[<>\[`~]|://|(?i:www\.|gh-\d)|#\d(?!\d*;)|@(?!&#8203;)|^\s*/|\$(?!&#8203;)|[\x00-\x1f]", left)
                     # GitHub decodes this before it looks for people and links, so that must not bring anything back
                     self.assertNotRegex(html.unescape(left), r"@\w|#\d|(?i:gh-\d|(?:issues|pull|discussions)\\?/\d)|\$[^\u200b]")
+                    self.assertNotRegex(html.unescape(left), COMMIT_OR_ADVISORY)
                     self.assertNotRegex(left, r"(?<!\\)(\\\\)*\\&", "a code after a backslash is shown as it is")
 
     def test_pictures_only_from_this_pull_request(self):
@@ -134,7 +141,7 @@ class ReceivedFiles(StepCase):
         self.assertEqual([FAILED, ""], self.lines("x" * 60_001))
 
     def test_real_comments_come_through_unchanged(self):
-        odd = "-old @team <b> [x](y) `z` | #1 www.a.b GH-3 a/b/issues/7 $5 ~x~ \\[q] a&b &#64;c https://x.test.mp4"
+        odd = "-old @team <b> [x](y) `z` | #1 www.a.b GH-3 a/b/issues/7 $5 ~x~ \\[q] a&b &#64;c https://x.test.mp4 " + SHA + " CVE-2021-44228 GHSA-jfh8-c2jp-5v3q"
         old, new = video(odd), video(odd, problems=[problem("black", stretches=[[4.0, 6.5]]), problem("silence", "WARN", [[1, 2]], odd)])
         for extra in ((), [problem("quiet", "WARN", None, "it is quiet")]):
             for each in (old, new):
