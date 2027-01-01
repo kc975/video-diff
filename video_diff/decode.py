@@ -6,6 +6,7 @@ import contextlib
 import tempfile
 from pathlib import Path
 
+from .flash import FRAME_SIZE, SIDE
 from .tools import LOCAL_ONLY, CannotCheck, run
 
 COPY_UP_TO = 600  # seconds: small copies of longer videos would take a lot of memory, so those are read again instead
@@ -116,6 +117,17 @@ def black_parts(path, shortest):
     if start is not None:  # black until the last picture
         found.append([start, at])
     return [pair for pair in found if round(pair[1] - pair[0], 2) >= shortest]
+
+
+def flash_job(index, start):
+    """Save one small colour thumbnail per frame for detecting brief flashes and localized dropouts."""
+    return [(index, f"{start},scale={SIDE}:{SIDE}:flags=area:out_range=tv,format=yuv444p,"
+                    "settb=1/25,setpts=N,fps=25", ("-r", "25", "-f", "rawvideo", "flash"))]
+
+
+def flash_frames(path, times):
+    frames = tuple(Frames(path, FRAME_SIZE, len(times)))
+    return (tuple(times), frames) if frames and len(times) == len(frames) else None
 
 
 def copy_jobs(seconds):

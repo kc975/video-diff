@@ -16,6 +16,7 @@ FIXES = {
     "clipping": "Lower the volume a little so the peaks stay under 0 dB.",
     "audio_loudness": "Check the volume settings, or ignore this if you meant to change them.",
     "flicker": "Watch that moment. It is often one layer that is missing for a few frames.",
+    "short_flash": "Watch that moment frame by frame. A layer, image, or transition may have blinked for a frame or two.",
     **{f"strip_{side}": "Make the picture reach that edge, or ignore this if the strip is on purpose."
        for side in ("top", "bottom", "left", "right")},
 }
@@ -42,7 +43,10 @@ def when(problem):
     stretches = problem["stretches"]
     if not stretches:
         return ""
-    parts = [span(*s) for s in stretches[:3]]
+    if problem.get("id") == "short_flash":
+        parts = [f"{start:.3f}s" for start, _ in stretches[:3]]
+    else:
+        parts = [span(*s) for s in stretches[:3]]
     more = f" and {len(stretches) - 3} more times" if len(stretches) > 3 else ""
     return " from " + ", ".join(parts) + more if " to " in parts[0] else " at " + ", ".join(parts) + more
 
