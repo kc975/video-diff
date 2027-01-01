@@ -94,7 +94,7 @@ footer { padding-block: 24px 48px; color: var(--soft); font-size: 14.5px } foote
 </div></div></div>
 <div id="black-json" role="tabpanel" aria-labelledby="black-t2"><h3>For coding agents</h3>
 <pre class="data" tabindex="0" aria-label="video-diff.json"><code>{
-  <span class="name">"video_diff"</span>: <span class="words">"0.1.0"</span>,
+  <span class="name">"video_diff"</span>: <span class="words">"0.1.1"</span>,
   <span class="name">"status"</span>: <span class="words">"fail"</span>,
   <span class="name">"exit_code"</span>: <span class="other">1</span>,
   <span class="name">"verdict"</span>: <span class="words">"This change broke the video: the picture is black from 0:05.0 to 0:07.5."</span>,
@@ -162,7 +162,7 @@ footer { padding-block: 24px 48px; color: var(--soft); font-size: 14.5px } foote
 </div></div></div>
 <div id="edit-json" role="tabpanel" aria-labelledby="edit-t2"><h3>For coding agents</h3>
 <pre class="data" tabindex="0" aria-label="video-diff.json"><code>{
-  <span class="name">"video_diff"</span>: <span class="words">"0.1.0"</span>,
+  <span class="name">"video_diff"</span>: <span class="words">"0.1.1"</span>,
   <span class="name">"status"</span>: <span class="words">"changed"</span>,
   <span class="name">"exit_code"</span>: <span class="other">0</span>,
   <span class="name">"verdict"</span>: <span class="words">"The video looks different. No problem was found automatically, so check the picture."</span>,
@@ -219,7 +219,7 @@ footer { padding-block: 24px 48px; color: var(--soft); font-size: 14.5px } foote
 </div></div></div>
 <div id="length-json" role="tabpanel" aria-labelledby="length-t2"><h3>For coding agents</h3>
 <pre class="data" tabindex="0" aria-label="video-diff.json"><code>{
-  <span class="name">"video_diff"</span>: <span class="words">"0.1.0"</span>,
+  <span class="name">"video_diff"</span>: <span class="words">"0.1.1"</span>,
   <span class="name">"status"</span>: <span class="words">"changed"</span>,
   <span class="name">"exit_code"</span>: <span class="other">0</span>,
   <span class="name">"verdict"</span>: <span class="words">"The video looks different: 1 added scene, 1 changed scene. No problem was found automatically, so check the pictures and watch it once. Length changed from 0:15.0 to 0:17.0."</span>,
@@ -417,7 +417,7 @@ footer { padding-block: 24px 48px; color: var(--soft); font-size: 14.5px } foote
 </div></div></div>
 <div id="sound-json" role="tabpanel" aria-labelledby="sound-t2"><h3>For coding agents</h3>
 <pre class="data" tabindex="0" aria-label="video-diff.json"><code>{
-  <span class="name">"video_diff"</span>: <span class="words">"0.1.0"</span>,
+  <span class="name">"video_diff"</span>: <span class="words">"0.1.1"</span>,
   <span class="name">"status"</span>: <span class="words">"fail"</span>,
   <span class="name">"exit_code"</span>: <span class="other">1</span>,
   <span class="name">"verdict"</span>: <span class="words">"This change broke the video: there is no sound (no audio track)."</span>,
@@ -467,7 +467,7 @@ permissions: {}
 jobs:
   video:
     permissions: { contents: write, pull-requests: write }
-    uses: kc975/video-diff/.github/workflows/check.yml@0c4104506523a63f08f9bca6da015e77ffe1620f
+    uses: kc975/video-diff/.github/workflows/check.yml@cd8373d8893ce905b214787a91246b2c8cb127c8
     with:
       render: npm ci &amp;&amp; npx remotion render MyComp out/video.mp4
       video: out/video.mp4</code></pre><button>Copy</button></div>

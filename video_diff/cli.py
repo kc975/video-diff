@@ -134,17 +134,28 @@ def only_run(folder, name):
         os.close(handle)
 
 
-def prepare(folder, comment_wanted):
+def prepare(folder, comment_wanted, inputs):
     """Clear old results, so they are never mistaken for new ones. Files of someone else stay."""
-    with tempfile.TemporaryFile(dir=folder):  # fails now, not after all the work, if nothing can be saved here
-        pass
     comment = folder / COMMENT
     ours = (comment.is_file() and not comment.is_symlink()
             and comment.read_text(encoding="utf-8", errors="replace").startswith(report.MARKER))
     if comment_wanted and not ours and os.path.lexists(comment):
         raise CannotCheck(f"Could not check: the results folder already has a {COMMENT} that video-diff did not make. "
                           "Move it, or choose another folder with --out.")
-    for name in (RESULT, PAGE, *(f"before-after-{n}.jpg" for n in range(1, pictures.MAX_PICTURES + 1))):
+    artifacts = [RESULT, PAGE, *(f"before-after-{n}.jpg" for n in range(1, pictures.MAX_PICTURES + 1))]
+    written = [RESULT, PAGE, *([COMMENT] if comment_wanted else [])]
+    reserved = [*artifacts, *(f".{name}.part" for name in written), *([COMMENT] if ours else [])]
+    for name in reserved:  # all of them, before anything is written or removed
+        for video in filter(None, inputs):
+            # Look where the video will be read from: "gone/../a.mp4" is a file once it is resolved, but not before.
+            # Missing or unreadable inputs are explained by the video checks. RuntimeError: links that go in a circle.
+            with contextlib.suppress(OSError, RuntimeError):
+                if (folder / name).samefile(Path(video).resolve()):
+                    raise CannotCheck(f"Could not check: the results folder would overwrite an input video ('{name}'). "
+                                      "Choose another folder with --out.")
+    with tempfile.TemporaryFile(dir=folder):  # fails now, not after all the work, if nothing can be saved here
+        pass
+    for name in artifacts:
         (folder / name).unlink(missing_ok=True)
     if ours:
         comment.unlink()
@@ -279,7 +290,7 @@ def run(args):
     out = Path(args.out).resolve()  # the terminal shows this one, so it can be opened from anywhere
     make_folder(out, args.out)
     with only_run(out, args.out):
-        prepare(out, args.comment)
+        prepare(out, args.comment, (args.old, args.new))
         try:
             result, old, new, saved = compare(args, out)
         except Exception as problem:  # always leave a result behind, never only a traceback

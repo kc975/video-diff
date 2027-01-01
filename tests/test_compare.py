@@ -60,6 +60,16 @@ class Matching(unittest.TestCase):
     def test_much_longer_stretch_is_worse(self):
         self.assertEqual(compare.match_stretches([[2, 7]], [[2, 12]], False)[0], [[2, 12]])
 
+    def test_a_part_that_is_still_black_is_not_called_fixed(self):
+        def video(black, seconds=8.0):
+            found = {"black": {"id": "black", "level": "FAIL", "text": "the picture is black", "stretches": black}}
+            return {"seconds": seconds, "width": 180, "height": 320, "ratio": 0.5625, "problems": found}
+        for case, old, new in (("two parts became one", video([[1, 2], [2.8, 3.8]]), video([[1, 3.8]])),
+                               ("it moved and grew in a longer video", video([[1, 2]]), video([[3, 6]], 10.0))):
+            with self.subTest(case):
+                groups = compare.compare(old, new)
+                self.assertEqual(([p["stretches"] for p in groups["new"]], groups["fixed"]), ([new["problems"]["black"]["stretches"]], []))
+
     def test_untrusted_text_is_made_harmless(self):
         text = report.safe("a\n@team <img src=x> [link](http://x.test) #12 `code` |")
         for bad in ("\n", "@team", "<img", "[link", " #1", "http://", " `", " |"):

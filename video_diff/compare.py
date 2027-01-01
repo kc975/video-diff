@@ -1,5 +1,5 @@
 """Sort the problems of two videos into new, fixed and already there, and give a verdict."""
-from .measure import DARK_EDGES, lit, nearly_still, overlap
+from .measure import DARK_EDGES, covered, lit, nearly_still, overlap
 from .scene_align import describe
 from .words import clock, clocks, plural, sentence
 
@@ -97,7 +97,9 @@ def compare(old, new):
             worse, gone = match_stretches(was["stretches"], now["stretches"], moved)
             if worse:
                 groups["new"].append(dict(now, stretches=worse))
-            elif gone:
+            if not moved:  # a part inside a new stretch is still there, such as when two parts became one
+                gone = [s for s in gone if not covered(s, now["stretches"])]
+            if gone and not (moved and worse):  # after a length change, a part that moved and grew looks new and gone
                 groups["fixed"].append(dict(was, stretches=gone))
             if len(now["stretches"]) > len(worse):
                 groups["existing"].append(dict(now, stretches=[s for s in now["stretches"] if s not in worse]))
@@ -148,7 +150,7 @@ def judge(old, new, note="", strict=False):
     if groups["new"]:
         status = "fail" if groups["new"][0]["level"] == "FAIL" else "warn"  # failures come first
         lead = "This change broke the video" if status == "fail" else "Worth a look"
-        verdict = f"{lead}: {sentence(groups['new'][0])}{and_more(groups['new'])}."
+        verdict = f"{lead}: {sentence(groups['new'][0])}{and_more(groups['new'])}. {rate_change(old, new)}"
     elif other_length(old, new):  # scenes_compared() has more to say if the scenes can be lined up
         status = "changed"
         verdict = f"The video is a different length. No problem was found automatically, so watch it once. {notes}"
@@ -165,7 +167,7 @@ def looks_different(result, old, new, times, pictures):
     look = f"check the {'picture' if pictures == 1 else 'pictures'}" if pictures else (
         "look at " + " and ".join(filter(None, [", ".join(clocks(*times)[:-1]), clocks(*times)[-1]])))
     if result["groups"]["new"]:  # such as lost sound, which is worse, so that stays the headline
-        return {**result, "verdict": f"{result['verdict']} The picture changed too, so {look}. {rate_change(old, new)}".strip()}
+        return {**result, "verdict": f"{result['verdict']} The picture changed too, so {look}."}
     verdict = (f"The video looks different. No problem was found automatically, so {look}. "
                f"{extra_notes(result['groups'], old, new)}").strip()
     return {**result, "status": "changed", "verdict": verdict}
@@ -182,7 +184,7 @@ def scenes_compared(result, old, new, found, pictures, longest):
               "compared_seconds": min(seconds, longest)}
     if result["groups"]["new"]:
         more = f" The picture changed too, so {look}watch it once." if found.changes else ""
-        return {**result, "verdict": f"{result['verdict']}{more} {rate_change(old, new)}".strip()}
+        return {**result, "verdict": f"{result['verdict']}{more}"}
     kinds = [scene.kind for scene in found.scenes]
     counts = [plural(kinds.count(kind), f"{kind} scene") for kind in ("added", "removed", "changed") if kind in kinds]
     lead = f"The video looks different: {', '.join(counts)}" if counts else "Timing only: no scene looks different"
