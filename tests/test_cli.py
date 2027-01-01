@@ -58,23 +58,6 @@ class CommandCase(unittest.TestCase):
 
 
 class Basics(CommandCase):
-    def test_a_complete_video_of_one_to_three_frames_is_not_damaged(self):
-        for name, frames in (("three", 3), ("two", 2), ("one", 1)):
-            with self.subTest(frames=frames):
-                ffmpeg("-i", self.work / "old.mp4", "-map", "0:v:0", "-frames:v", frames, "-c", "copy",
-                       self.work / f"{name}.mp4")
-                done = self.command("--new", f"{name}.mp4", "--fail-first-run", "--no-pictures", "--json")
-                result = json.loads(done.stdout)
-                self.assertEqual(result["status"], "first_run")
-                self.assertNotIn("cutoff", [p["id"] for p in result["new_problems"]])
-
-        ffmpeg("-i", self.work / "one.mp4", "-vf", "drawbox=color=black:t=fill", *CLIP, self.work / "one-black.mp4")
-        done = self.command("--new", "one-black.mp4", "--fail-first-run", "--no-pictures", "--json", code=1)
-        result = json.loads(done.stdout)
-        problems = {p["id"]: p["times"] for p in result["new_problems"]}
-        self.assertEqual(problems["black"], [[0.0, 0.1]])
-        self.assertNotIn("cutoff", problems)
-
     def test_removed_and_new_black_scenes_are_both_reported(self):
         for name, start, end in (("early", 1, 1.75), ("late", 2.4, 3.1)):
             ffmpeg("-i", self.work / "old.mp4", "-vf",

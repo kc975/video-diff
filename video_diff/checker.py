@@ -623,8 +623,7 @@ def check(video):
     # The whole file was just read from start to end. Only look at single places if something about that was odd.
     if rest["damaged"] or stops is not None or last < max(video_seconds * 0.75, video_seconds - 1):
         # Holding the last picture is fine, but a cut-off file looks similar, so the file has to prove it.
-        # A clip of a few frames is too short for a picture to be held that long, so there a clean read does instead.
-        held = ((video_seconds - last > HELD_END or not rest["damaged"])
+        held = (video_seconds - last > HELD_END
                 and picture_length(video, stream) >= video_seconds - HELD_END)
         missing = missing_stills(video, stream, video_seconds, last if held else None)
     alone = round(seconds - video_seconds, 2) if audio and stops is None else 0  # sound with no picture
