@@ -63,7 +63,11 @@ class Basics(CommandCase):
                "-r", "20", *CLIP, self.work / "black-ending.mp4")
         done = self.command("old.mp4", "black-ending.mp4", "--no-pictures", "--json", code=1)
         black = next(p for p in json.loads(done.stdout)["new_problems"] if p["id"] == "black")
-        self.assertEqual(black["times"], [[4.0, 5.0]])
+        (start, end), = black["times"]
+        # Older ffmpeg can place the pictures one step earlier, so allow one picture either way. It is still a full second.
+        self.assertAlmostEqual(start, 4.0, delta=0.051)
+        self.assertAlmostEqual(end, 5.0, delta=0.051)
+        self.assertGreaterEqual(round(end - start, 2), 1.0)
 
     def test_a_complete_video_of_one_to_three_frames_is_not_damaged(self):
         for name, frames in (("three", 3), ("two", 2), ("one", 1)):
@@ -368,28 +372,34 @@ class ResultsFolder(CommandCase):
         original = (self.work / "old.mp4").read_bytes()
         result, other = self.out / "video-diff.json", self.work / "other-name.mp4"
         capitals = self.out / "Video-Diff.JSON"
+        capitals.touch()
+        ignores_capitals = result.exists()  # a Mac or Windows disk does, so there this is the report's own name
+        capitals.unlink()
+        # Every part starts without a report and takes it away again, so none depends on the one before.
         for side in ("old", "new"):
             with self.subTest(side=side, name="capitals"):
                 capitals.write_bytes(original)
-                # A Mac or Windows disk ignores capitals, so this is the report's own name there. Linux keeps them apart.
-                if result.exists():
+                if ignores_capitals:
                     self.refused_as_input(side, capitals, capitals)
-                else:
+                else:  # Linux keeps them apart, so the video is not in the way
                     pair = (capitals, "same.mp4") if side == "old" else ("same.mp4", capitals)
                     self.command(*pair)
                     self.assertEqual(capitals.read_bytes(), original)
-                    result.unlink()
                 capitals.unlink()
+                result.unlink(missing_ok=True)
             with self.subTest(side=side, name="hard link"):
                 result.write_bytes(original)
                 os.link(result, other)  # a second name for the same file
                 self.refused_as_input(side, other, result)
                 other.unlink()
+                result.unlink()
         for side in ("old", "new"):  # last, because Windows may not allow links
             with self.subTest(side=side, name="symbolic link"):
+                result.write_bytes(original)
                 self.symlink(other, result)  # a link to a video that is in the results folder
                 self.refused_as_input(side, other, other)
                 other.unlink()
+                result.unlink()
 
     def test_a_comment_that_is_not_ours_is_kept(self):
         self.out.mkdir()
