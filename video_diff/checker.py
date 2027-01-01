@@ -11,6 +11,7 @@ import sys
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
+from . import decode
 from .decode import FROM_ZERO, Frames, black_job, black_parts, copy_jobs, notes, play, temporary_folder
 from .tools import LOCAL_ONLY, BadFile, run, say
 
@@ -219,10 +220,12 @@ def scan_picture(video, stream, seconds, folder):
              f"{keep('freezedetect.freeze_end', 'moves.txt')},signalstats,{keep('signalstats.YMAX', 'levels.txt')},"
              # Renumber the tiny copies, so ffmpeg writes one for each picture. It may repeat the last one.
              f"scale={TINY[0]}:{TINY[1]},format=gray,settb=1/25,setpts=N,fps=25")
+    keep_flash = seconds <= decode.COPY_UP_TO
     rate = max(8 / seconds, min(2, 40 / seconds))  # two a second, but never under 8 or over 40
     some = f"{start},fps={rate:.4f},scale={SAMPLE[0]}:{SAMPLE[1]},format=rgb24"
     result = play(video, [(index, every, ("-r", "25", "-f", "rawvideo", "small")),
                           (index, some, ("-f", "rawvideo", "samples")),
+                          *(decode.flash_job(index, start) if keep_flash else ()),
                           black_job(BLACK_MIN), *copy_jobs(seconds)], folder, seconds)
     times, brightest = [], []
     for at, _, value in notes(folder / "levels.txt"):
@@ -241,7 +244,8 @@ def scan_picture(video, stream, seconds, folder):
     if len(copies) < len(times):  # some are missing, so they can't be matched to the pictures
         copies = []
     black = gaps(black_stretches(brightest, times, seconds), seconds)
-    rest = {"damaged": damaged, "errors": count_errors(result.stderr),
+    flash = decode.flash_frames(folder / "flash", times) if keep_flash else None
+    rest = {"flash": flash, "damaged": damaged, "errors": count_errors(result.stderr),
             "black": [black_parts(folder / name, BLACK_MIN) for name in ("black.txt", "almost.txt")],
             "copies": {path.name: path.read_bytes() for path in (folder / name for name in ("gray", "colour", "blocks", "thumbs"))
                        if path.exists() and path.stat().st_size}}
@@ -650,5 +654,6 @@ def check(video):
     ]
     return {"seconds": round(seconds, 2), "width": width, "height": height, "ratio": round(ratio, 4),
             "fps": frame_rate(stream), "black_parts": rest["black"], "copies": rest["copies"],
+            "flash": rest["flash"], "picture_seconds": video_seconds,
             "colours": [stream.get(name) for name in ("pix_fmt", "color_range", "color_space")],
             "checks": [dict(zip(("id", "name", "status", "detail", "data"), result)) for result in results]}

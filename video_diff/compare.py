@@ -1,4 +1,5 @@
 """Sort the problems of two videos into new, fixed and already there, and give a verdict."""
+from .flash import find as find_flashes
 from .measure import DARK_EDGES, covered, lit, nearly_still, overlap
 from .scene_align import describe
 from .words import clock, clocks, plural, sentence
@@ -11,7 +12,7 @@ LENGTH_CHANGED = 0.25  # seconds
 RATE_CHANGED = 0.01    # 30 and 29.97 frames a second look the same
 ALWAYS_BROKEN = ("black", "cutoff")  # a failure even without an old video. No sound or black bars can be on purpose
 ORDER = ("black", "almost_black", "bars", "no_audio", "too_short", "cutoff", "shape", "picture_ends", "flicker",
-         "strip_top", "strip_bottom", "strip_left", "strip_right", "frozen", "silence", "quiet", "clipping")
+         "short_flash", "strip_top", "strip_bottom", "strip_left", "strip_right", "frozen", "silence", "quiet", "clipping")
 
 
 def size_of(video):
@@ -110,6 +111,13 @@ def compare(old, new):
     if not moved:  # a part that was still all along is neither new nor fixed
         for name, other in (("new", old), ("fixed", new)):
             groups[name] = [p for p in (drop_still(p, other) for p in groups[name]) if p]
+    if not moved and abs(old["ratio"] / new["ratio"] - 1) <= 0.02:
+        flashes = find_flashes(old.get("flash"), new.get("flash"), LENGTH_CHANGED, new.get("picture_seconds"))
+        covered_by = [s for p in groups["new"] if p["id"] in ("flicker", "black") for s in (p["stretches"] or ())]
+        flashes = [s for s in flashes if not any(overlap(s, other) > 0 for other in covered_by)]
+        if flashes:
+            groups["new"].append({"id": "short_flash", "level": "WARN",
+                                  "text": "a brief picture appears only in the new video", "stretches": flashes})
     groups["new"].sort(key=lambda p: (p["level"] != "FAIL", rank(p["id"])))
     return groups
 
