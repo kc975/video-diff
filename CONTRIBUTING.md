@@ -38,6 +38,7 @@ You need Python 3.9 or newer, and ffmpeg. There is nothing else to install.
 | `video_diff/measure.py` | Turns measurements into problems a viewer would notice |
 | `video_diff/compare.py` | Decides what is new, fixed or already there |
 | `video_diff/scene_align.py` | Lines up the scenes of two videos whose length differs |
+| `video_diff/flash.py` | Finds brief pictures that only the new video has |
 | `video_diff/sound.py` | Compares what the two videos sound like, and how loud they are |
 | `video_diff/pictures.py` | Picks moments and draws the before/after pictures |
 | `video_diff/report.py` | Writes the terminal text, JSON and comment |

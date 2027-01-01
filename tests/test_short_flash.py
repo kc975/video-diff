@@ -3,6 +3,7 @@ import json
 import subprocess
 import unittest
 
+from video_diff import pictures
 from video_diff.flash import FRAME_SIZE, PLANE, SIDE, find
 
 from tests.test_cli import CLIP, CommandCase, ffmpeg
@@ -60,6 +61,17 @@ class ShortFlash(CommandCase):
                     flash = f"drawbox={area}color=magenta:t=fill:enable='between(n,{first},{first + count - 1})'"
                     after = self.clip(name, rate, f"{cut},{flash}")
                     self.assert_flash(before, after, first / rate, (first + count) / rate)
+
+    def test_the_picture_shows_the_flash_itself(self):
+        for rate in (30, 60):
+            for first in (rate + 1, rate + 2, rate + 3):
+                with self.subTest(rate=rate, first=first):
+                    clip = self.clip(f"seen{first}", rate, f"drawbox=color=white:t=fill:enable='eq(n,{first})'")
+                    video = {"path": clip, "seconds": 3.5, "fps": rate}
+                    flash = {"id": "short_flash", "level": "WARN", "stretches": [[first / rate, (first + 1) / rate]]}
+                    moment, = pictures.choose_moments([flash], video, video)
+                    picture, = pictures.grab(video, moment.at, (160, 96))
+                    self.assertGreater(min(picture), 200)
 
     def test_a_moved_cut_or_shared_flash_does_not_warn(self):
         before = self.clip("cut", 30, "drawbox=color=green:t=fill:enable='gte(n,60)'")

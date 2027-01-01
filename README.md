@@ -101,7 +101,7 @@ video-diff old.mp4 out/video.mp4 --page
 
 | Fails | Only warns |
 |---|---|
-| Black scenes (0.5 seconds or more) | Frozen picture (4 seconds or more) |
+| Black scenes (0.5 seconds or more, or 1 second at the very start or end) | Frozen picture (4 seconds or more, or several shorter shots that stopped moving) |
 | Sound that is gone | Silence (0.8 seconds or more) |
 | New black bars | Bars in less than half of the video, or an empty strip on one side |
 | A changed shape, or a smaller size | A bigger size |
@@ -110,6 +110,12 @@ video-diff old.mp4 out/video.mp4 --page
 | | Scenes that went almost black |
 | | Sound that is very quiet, almost silent in part, or loud enough to distort |
 | | Sound that is at least 6 dB louder or quieter than before |
+| | A brief picture (up to about 0.2 seconds) that only the new video has |
+
+- **A brief picture** can be one blank frame, or a logo that is missing for one frame. The message gives the time to the millisecond, and a before/after picture shows it.
+- **Several shorter shots that stopped moving** means at least two still shots of 2 seconds or more, which add up to at least 6 seconds and half of the video. It is reported as a frozen picture.
+- **A fade-out** at the end is not black. A full second of flat black after it is.
+- **A healthy clip of only one to three pictures** is not called damaged. It still fails if it is suddenly under 3 seconds long.
 
 If the picture changed and nothing it can see explains why, it says so and shows you the biggest changes, because a person can spot things this can't. It does that next to a sound problem too.
 
@@ -317,12 +323,18 @@ jobs:
   - Only the first 20 minutes are compared, and videos over a minute are looked at less closely.
 - **Another frame rate** can move a cut by a frame, so scenes can look changed when only their timing did. The message says when the frame rate changed.
 - **If the length stayed the same, scenes are compared by time.** With a new intro and an equally long cut elsewhere, every scene looks changed.
-- **A deliberate black pause** of half a second or more in the middle fails the first time it appears.
+- **A deliberate black pause** of half a second or more in the middle fails the first time it appears. So does a deliberate black ending of a full second or more.
+- **The brief picture check does not always run.** It is skipped if the picture length changed by more than 0.25 seconds, if the shape changed, if there is no old video, or if a video is longer than 10 minutes.
+- **It can miss a brief picture** that is very faint, that appears during fast movement in a scene you edited, or that looks like something the old video showed at about that time. The same blink happening twice is taken to be on purpose.
+- **It can warn about something on purpose,** such as a large blinking cursor that moves, a layout that jumps for a moment, or a blink that repeats over heavy movement.
+- **How the brief picture check did:** no false alarms on 114 before/after pairs from real renders. It found one real logo that was missing for one frame. That pair and one other shaped the rules. Of flashes we added on purpose to 20 of the other pairs, it found 66 of 70 where nothing else had changed, and 49 of 70 where the video had also been edited. These are results on test videos, not a promise about yours.
+- **Several frozen shots are not noticed** if the old video was already mostly still, such as slides. Still shots under 2 seconds don't count. If the length changed, it only warns when much of the old movement is gone too.
+- **An FLV file whose sound runs a little past the picture** (0.2 seconds in our test) can be wrongly called cut off.
 - **When the length changes, problems such as silence are matched by how long they last.** A new one of the same length can be mistaken for an old one.
 - **The limits were tuned on vertical videos.** Other shapes work, because the old video is the standard, but they were tested less.
 - **Meant to change the shape?** Going from wide to vertical, for example, fails the check once.
 - **A dark design can still get a false warning** that a scene went almost black. If the length changed too, that warning only comes if at least a quarter of the old picture was brighter than black at that time. So a dark scene that lost most of its text in a video that also got longer or shorter is only shown as a changed scene. If all of it is gone, the scene is black, and that fails.
-- **How it did on real projects:**
+- **How it did on real projects** (measured before the checks for brief pictures, several frozen shots and black endings were added):
   - **Ordinary changes:** we ran it on 168 before/after pairs from real commits in public projects. In 79 of them the video really changed. It blocked one good change (a deliberate switch from wide to vertical) and gave two warnings, both right, about a bigger size. Version 0.1.0 also gave two false alarms on dark designs. The rule that stops them was written with those two in mind.
   - **Mistakes in those changes:** three of the commits had a real mistake, such as cut-off text. It did not name any of them, but its pictures show all three.
   - **Known breakages:** it named 6 of 8 that really happened in public projects. Three of the six only got a warning, which does not fail the check. Those breakages helped shape the rules, so expect less on yours.

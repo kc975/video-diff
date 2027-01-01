@@ -25,7 +25,7 @@ READ_AT_ONCE = 4     # single pictures to look up at the same time
 PANEL = 640          # the longer side of each picture, in pixels
 TITLES = {  # problems you can see, so they are worth a picture
     "black": "BLACK", "almost_black": "ALMOST BLACK", "frozen": "FROZEN", "bars": "BLACK BARS", "shape": "NEW SIZE",
-    "too_short": "TOO SHORT", "cutoff": "FILE CUT OFF", "flicker": "FLICKER",
+    "too_short": "TOO SHORT", "cutoff": "FILE CUT OFF", "flicker": "FLICKER", "short_flash": "FLASH",
     **{f"strip_{side}": "EMPTY STRIP" for side in ("top", "bottom", "left", "right")},
 }
 FONT = {  # 5x7 letters, so labels work even when ffmpeg was built without text support
@@ -155,8 +155,11 @@ def grab(video, at, *sizes):
     jobs = [("0:V:0", f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
                       f"pad={width}:{height}:-1:-1:color=0x808080,format=rgb24",
              ("-frames:v", "1", "-f", "rawvideo", str(number))) for number, (width, height) in enumerate(sizes)]
+    # ffmpeg starts with the first picture after this time, but a viewer still sees the one before it. For a flash of one
+    # picture that is the difference between showing it and missing it.
+    shown = max(0.0, at - 1 / video["fps"] + 0.002) if video.get("fps") else at
     with temporary_folder() as folder:
-        play(video["path"], jobs, folder, at=at)
+        play(video["path"], jobs, folder, at=shown)
         files = [folder / str(number) for number in range(len(sizes))]
         frames = [file.read_bytes() if file.exists() else b"" for file in files]
     return [frame if len(frame) == width * height * 3 else None for frame, (width, height) in zip(frames, sizes)]

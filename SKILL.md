@@ -1,6 +1,6 @@
 ---
 name: video-diff
-description: "Compares two renders of the same video and reports what broke: black scenes, lost or changed sound, black bars, frozen picture, cut-off files, changed size. Use after editing code that makes a video (Remotion, HyperFrames, OpenMontage, Manim, MoviePy, ffmpeg scripts), before saying the change is done, or when the user asks 'did I break the video?', 'compare these two videos' or 'what changed in this render?'. Needs a video from before the change and one from after it. Not for judging a single video or for editing videos."
+description: "Compares two renders of the same video and reports what broke: black scenes, lost or changed sound, black bars, frozen picture, brief flashes, cut-off files, changed size. Use after editing code that makes a video (Remotion, HyperFrames, OpenMontage, Manim, MoviePy, ffmpeg scripts), before saying the change is done, or when the user asks 'did I break the video?', 'compare these two videos' or 'what changed in this render?'. Needs a video from before the change and one from after it. Not for judging a single video or for editing videos."
 license: MIT
 compatibility: Requires Python 3.9+ and ffmpeg (including ffprobe) on the PATH. No network access or API keys needed.
 ---
@@ -79,6 +79,8 @@ Every result has all of these fields, also when something went wrong. Then the l
 - Read `status` first, then `new_problems`. Those are the ones this change caused.
 - `times` is a list of `[start, end]` in seconds, and `at` is in seconds too. Use them to find the scene in the code. `times` can be empty when a problem has no single place, such as missing sound.
 - `level` is `FAIL` or `WARN`. `fix` is `null` if there is no standard advice.
+- `short_flash` is a `WARN` for a picture of up to about 0.2 seconds that only the new video has, such as one blank frame or a missing logo. It is not checked if the picture length or shape changed, or in videos over 10 minutes. No `short_flash` does not prove that nothing flashed.
+- `frozen` can also list several shots under 4 seconds that stopped moving. This is not noticed if the old video was already mostly still, such as slides.
 - `note` is one more sentence that the user should hear, or empty. It says why there was nothing to compare with, or that the scenes could not be lined up.
 - `error` is the reason if `status` is `error`, and `null` in every other case. `old` and `new` are `null` for a video that is missing or could not be read.
 - `fps` is the frame rate, or `null` if the file does not say. If it changed, a few cuts can land one frame later. Then `status` can be `changed` with no real edit, so look at the pictures.
