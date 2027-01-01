@@ -71,15 +71,26 @@ class Matching(unittest.TestCase):
                 self.assertEqual(([p["stretches"] for p in groups["new"]], groups["fixed"]), ([new["problems"]["black"]["stretches"]], []))
 
     def test_multi_still_regression_catches_frozen_shots_without_flagging_slideshows(self):
-        def video(still, seconds=18.0):
-            return {"path": "x.mp4", "seconds": seconds, "width": 180, "height": 320, "ratio": 0.5625,
-                    "problems": {}, "still": still}
+        def video(still, seconds=18.0, picture_seconds=None, black=()):
+            problems = {}
+            if black:
+                problems["black"] = {"id": "black", "level": "FAIL", "text": "the picture is black", "stretches": list(black)}
+            return {"path": "x.mp4", "seconds": seconds, "picture_seconds": picture_seconds or seconds,
+                    "width": 180, "height": 320, "ratio": 0.5625, "problems": problems,
+                    "black": list(black), "still": still}
         five_3s = [[3, 6], [6, 9], [9, 12], [12, 15], [15, 18]]
         with mock.patch.object(compare, "nearly_still", return_value=False):
             # Moving video that turned into five 3 s still shots warns as frozen.
             groups = compare.compare(video([]), video(five_3s))
             self.assertEqual([(p["id"], p["level"], p["stretches"]) for p in groups["new"]],
                              [("frozen", "WARN", five_3s)])
+            # Pre-existing black in BOTH old and new does not disable multi-still detection.
+            groups = compare.compare(video([], black=[[1, 1.8]]), video(five_3s, black=[[1, 1.8]]))
+            self.assertEqual([p["id"] for p in groups["new"]], ["frozen"])
+            # Longer audio does not dilute picture_seconds share below 50%.
+            three_2p5s = [[2, 4.5], [5, 7.5], [8, 10.5]]
+            groups = compare.compare(video([], seconds=12.0), video(three_2p5s, seconds=20.0, picture_seconds=12.0))
+            self.assertEqual([p["id"] for p in groups["new"]], ["frozen"])
             # Single 3.7 s pause in a 5.7 s clip (not multiple shots) does not trigger.
             self.assertEqual(compare.compare(video([[0.2, 1.4], [1.4, 2.6]], 5.7), video([[0.4, 1.9], [1.9, 5.6]], 5.7))["new"], [])
             # Slideshow whose 1.5 s holds grew to 2.5 s does not trigger (hysteresis).
@@ -91,6 +102,14 @@ class Matching(unittest.TestCase):
             four_3s = [[3, 6], [6, 9], [9, 12], [12, 15]]
             groups = compare.compare(video([], 12.0), video(four_3s, 15.0))
             self.assertEqual([p["id"] for p in groups["new"]], ["frozen"])
+            # Trimming out a moving half to keep pre-existing static slides does not trigger.
+            four_2p5s = [[10, 12.5], [12.5, 15], [15, 17.5], [17.5, 20]]
+            trimmed = [[0, 2.5], [2.5, 5], [5, 7.5], [7.5, 10]]
+            self.assertEqual(compare.compare(video(four_2p5s, 20.0), video(trimmed, 10.0))["new"], [])
+            # Fixing pre-existing black into static slides with a length change does not trigger.
+            self.assertEqual(compare.compare(video([], 12.0, black=[[3, 12]]), video([[3, 6], [6, 9], [9, 12]], 12.5))["new"], [])
+            # Appending static outro cards while keeping all prior motion intact does not trigger.
+            self.assertEqual(compare.compare(video([], 10.0), video([[10, 13.5], [13.5, 17], [17, 20.5]], 20.5))["new"], [])
 
     def test_untrusted_text_is_made_harmless(self):
         text = report.safe("a\n@team <img src=x> [link](http://x.test) #12 `code` |")

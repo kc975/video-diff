@@ -319,10 +319,19 @@ def scan_picture(video, stream, seconds, folder, own_end=None):
             if e >= pic_end - 0.1:
                 tail_flat[round(s, 2)] = round(flat_black_seconds(copies, times, s, e), 2)
     rest = {"damaged": damaged, "errors": count_errors(result.stderr), "still": gaps(all_still, seconds),
-            "black": parts, "picture_seconds": round(pic_end, 2), "tail_flat": tail_flat, "step": step,
+            "black": parts, "picture_seconds": pic_end, "tail_flat": tail_flat, "step": step,
             "copies": {path.name: path.read_bytes() for path in (folder / name for name in ("gray", "colour", "blocks", "thumbs"))
                        if path.exists() and path.stat().st_size}}
     return gaps(frozen, seconds), at, stops, black, (copies, times), samples, rest
+
+
+def vp9_decode_errors(video, stream):
+    """Count decode errors using libvpx-vp9 for very short VP9 clips, where ffmpeg's native VP9 can hide tail corruption."""
+    result = run(["ffmpeg", "-v", "error", "-nostdin", *LOCAL_ONLY, "-c:v", "libvpx-vp9",
+                  "-i", str(video), "-map", f"0:{stream['index']}", "-f", "null", "-"])
+    if "Unknown decoder" in result.stderr:
+        return 0
+    return count_errors(result.stderr)
 
 
 def count_errors(text):
@@ -704,29 +713,33 @@ def check(video):
     fps, step = frame_rate(stream), rest["step"]
     decoded_end = last + step
     shortfall = video_seconds - decoded_end
-    frame_tol = max(0.005, step * 0.5)
-    short_end = shortfall > min(1.0, max(video_seconds * 0.25, frame_tol))
-    if video_seconds < 1.0 and shortfall >= max(0.005, step * 0.65):
-        short_end = True
+    short_tol = max(0.005, step * 0.65) if video_seconds < 1.0 else max(0.1, step * 0.65)
+    short_end = shortfall >= short_tol
+
+    errors = rest["errors"]
+    if errors == 0 and stops is None and stream.get("codec_name") == "vp9" and len(times) <= 10:
+        errors = vp9_decode_errors(video, stream)
+    # A short clip has very few frames, so even a couple of concealed decode errors corrupt a big share of it.
+    error_limit = min(MAX_ERRORS, max(1, len(times) // 2))
 
     whole = "PASS", "pictures from start to end"
-    if rest["errors"] >= MAX_ERRORS:
-        whole = "FAIL", f"damaged: ffmpeg reported {rest['errors']} errors while it played the picture"
-    elif stops is None and (rest["errors"] > 0 or short_end):
+    if errors >= error_limit:
+        whole = "FAIL", f"damaged: ffmpeg reported {errors} errors while it played the picture"
+    elif stops is None and (errors > 0 or short_end):
         pkt_count, pkt_span, last_pkt_pts = packet_span(video, stream)
-        if rest["errors"] > 0:
+        if errors > 0:
             dropped = pkt_count - len(times)
             has_gap = bool(fps and any(b - a > 1.5 / fps for a, b in zip(times, times[1:])))
             if dropped > 0 or has_gap or shortfall >= max(0.005, step * 0.65):
-                whole = "FAIL", f"damaged: ffmpeg reported {rest['errors']} errors while it played the picture"
+                whole = "FAIL", f"damaged: ffmpeg reported {errors} errors while it played the picture"
         if whole[0] == "PASS" and short_end:
             held_tol = min(HELD_END, max(0.005, step * 0.5))
             # A held last picture is fine only when ffmpeg read cleanly, the last packet actually decoded,
             # and packet durations cover the video's length.
-            held = (rest["errors"] == 0 and last >= last_pkt_pts - 0.01
+            held = (errors == 0 and last >= last_pkt_pts - 0.01
                     and pkt_span >= video_seconds - held_tol)
             # Containers without a video stream duration (such as FLV with AAC) can state audio's slightly longer length.
-            audio_priming = (not own_end and audio is not None and rest["errors"] == 0
+            audio_priming = (not own_end and audio is not None and errors == 0
                              and packet_span(video, audio)[1] >= video_seconds - 0.04
                              and pkt_span >= video_seconds - 0.06)
             if not held and not audio_priming:

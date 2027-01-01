@@ -115,7 +115,7 @@ def compare(old, new):
     if not moved:  # a part that was still all along is neither new nor fixed
         for name, other in (("new", old), ("fixed", new)):
             groups[name] = [p for p in (drop_still(p, other) for p in groups[name]) if p]
-    if "black" not in after and not any(p["id"] == "frozen" for p in groups["new"]):
+    if not any(p["id"] in ("black", "frozen") for p in groups["new"]):
         extra = multi_still(old, new, moved)
         if extra:
             groups["new"].append(extra)
@@ -130,15 +130,28 @@ def multi_still(old, new, moved):
     slideshow whose pauses grew slightly does not false-alarm, and checks that `old` was moving.
     """
     old_still = old.get("still") or []
-    new_long = [s for s in (new.get("still") or []) if s[1] - s[0] >= MULTI_STILL_MIN]
-    old_seconds, new_seconds = old.get("seconds") or 0, new.get("seconds") or 0
+    old_black = old.get("black") or []
+    new_still = new.get("still") or []
+    new_long = [s for s in new_still if s[1] - s[0] >= MULTI_STILL_MIN]
+    old_seconds = old.get("picture_seconds") or old.get("seconds") or 0
+    new_seconds = new.get("picture_seconds") or new.get("seconds") or 0
     if len(new_long) < MULTI_STILL_COUNT or not old_seconds or not new_seconds:
         return None
-    old_share = sum(e - s for s, e in old_still) / old_seconds
+    # Pre-existing black in `old` was not moving footage either.
+    old_static = min(old_seconds, sum(e - s for s, e in old_still) + sum(e - s for s, e in old_black))
+    old_share = old_static / old_seconds
     new_share = sum(e - s for s, e in new_long) / new_seconds
     if new_share - old_share < MULTI_STILL_JUMP:
         return None
     if moved:
+        # When length changed, require both genuinely added still time (not trimming to existing slides)
+        # and substantial loss of prior moving footage (not merely appending static cards to intact motion).
+        added_still = sum(e - s for s, e in new_long) - old_static
+        old_moving = max(0.0, old_seconds - old_static)
+        new_moving = max(0.0, new_seconds - sum(e - s for s, e in new_still))
+        if (round(added_still, 2) < MULTI_STILL_SECONDS or added_still / new_seconds < MULTI_STILL_SHARE
+                or old_moving <= 0 or new_moving > 0.5 * old_moving):
+            return None
         newly = new_long
     else:
         newly = [s for s in new_long if not covered(s, old_still)

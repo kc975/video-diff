@@ -160,13 +160,16 @@ class Measurements(unittest.TestCase):
                 ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pos,size", "-of", "json", str(src)],
                 text=True)
             pkts = json.loads(packets)["packets"]
-            for kind, idx in (("middle_zero", 1), ("last_zero", 2), ("last_cut", 2), ("boundary", 2)):
+            for kind, idx in (("middle_zero", 1), ("last_zero", 2), ("last_cut", 2), ("boundary", 2), ("corrupt_tail", 2)):
                 with self.subTest((fps, ext, kind)):
                     pos, size = int(pkts[idx]["pos"]), int(pkts[idx]["size"])
                     if kind == "boundary":
                         broken = raw[:pos]
                     elif kind == "last_cut":
                         broken = raw[:pos + size // 3]
+                    elif kind == "corrupt_tail":
+                        tail = pos + size // 3
+                        broken = raw[:tail] + bytes(b ^ 0xAA for b in raw[tail:pos + size]) + raw[pos + size:]
                     else:
                         broken = raw[:pos] + bytes(size) + raw[pos + size:]
                     out = self.work / f"short_{fps}_{kind}.{ext}"
@@ -176,6 +179,21 @@ class Measurements(unittest.TestCase):
                         self.assertIn("cutoff", problems, f"{out.name} passed with {problems}")
                     except tools.BadFile:
                         pass  # unreadable damaged file is caught too
+
+        # Clean packet-boundary FLV truncation at 75% and 90% of a 3 s clip must also fail as cutoff.
+        flv3 = self.work / "three_sec.flv"
+        ffmpeg("-f", "lavfi", "-i", "testsrc2=s=160x120:r=20:d=3",
+               "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-g", "1", flv3)
+        self.assertNotIn("cutoff", measure.measure(flv3)["problems"])
+        flv_raw = flv3.read_bytes()
+        flv_pkts = json.loads(subprocess.check_output(
+            ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pos", "-of", "json", str(flv3)],
+            text=True))["packets"]
+        for share in (0.75, 0.90):
+            with self.subTest(("flv_boundary", share)):
+                cut = self.work / f"three_sec_{int(share * 100)}.flv"
+                cut.write_bytes(flv_raw[:int(flv_pkts[int(len(flv_pkts) * share)]["pos"])])
+                self.assertIn("cutoff", measure.measure(cut)["problems"])
 
     def test_file_that_was_cut_off(self):
         whole, cut = self.work / "whole.mp4", self.work / "cut.mp4"
