@@ -28,7 +28,7 @@ You need Python 3.9 or newer, and ffmpeg. There is nothing else to install.
 
 4. Changed what the tool says or draws? Run `python3 demo/showcase.py`. It makes the pictures and the page in `docs/` again.
 5. Changed `check.yml` or anything in `video_diff/`? The recipes name one exact commit, so they still run the old code, and a test fails until you move them. Commit your change first. Then put that commit's number in the README and `.github/workflows/video-diff.yml`, run `python3 demo/showcase.py`, and commit that too. Merge the branch with a normal merge. Squashing or rebasing gives the first commit another number, and the old one stops existing. If `main` got other changes to the same files in the meantime, move the number once more after the merge.
-6. Open a pull request. GitHub runs the same tests on three versions of ffmpeg.
+6. Open a pull request. GitHub runs the same tests on three Ubuntu versions and on Windows.
 
 | File | What is in it |
 |---|---|
@@ -42,6 +42,8 @@ You need Python 3.9 or newer, and ffmpeg. There is nothing else to install.
 | `video_diff/sound.py` | Compares what the two videos sound like, and how loud they are |
 | `video_diff/pictures.py` | Picks moments and draws the before/after pictures |
 | `video_diff/report.py` | Writes the terminal text, JSON and comment |
+| `video_diff/tools.py` | Runs ffmpeg, with time limits, and stops it cleanly |
+| `video_diff/words.py` | Puts times and counts into plain words |
 | `video_diff/page.py` | Writes `before-after.html`, the player |
 | `.github/workflows/check.yml` | The check other projects use on their pull requests |
 

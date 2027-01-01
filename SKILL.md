@@ -19,18 +19,20 @@ It prints the result as JSON, and saves `video-diff.json`, `before-after.html` a
 
 1. **Before you edit, keep the old video.** Copy the current render somewhere safe, such as `old.mp4` in a temporary folder. If there is none, render the unchanged code first. If you already edited the code, render the last commit in a separate checkout. Don't undo the user's changes to get it.
 2. Make the change and render again, with the same settings.
-   Two comparisons at the same time each need their own `--out` folder. The second one stops if they share one.
+   Two comparisons at the same time each need their own `--out` folder. On Mac and Linux the second one stops if they share one. On Windows there is no warning.
 3. Compare with the command above. If the command is not installed, run it from this skill's folder with full paths to the videos, and `--out` set to a folder in the user's project:
 
    ```bash
    python3 -m video_diff /full/path/old.mp4 /full/path/new.mp4 --json --page --out /full/path/video-diff-out
    ```
 
+   If there is no old video and you can't make one, check the new one on its own with `video-diff --new new.mp4 --json`.
+
 4. Act on `status`. With `warn` and `fail`, open the files in `pictures` too: a scene can have changed at the same time as the sound:
 
    | `status` | Exit code | What to do |
    |---|---|---|
-   | `ok` | 0 | Say that no problem and no visible change was found. If the change was meant to be visible, find out why it isn't |
+   | `ok` | 0 | Say that no new problem and no change was found, and mention any `older_problems`. If the change was meant to be visible, find out why it isn't |
    | `changed` | 0 | Open every file in `pictures` and look. Is each difference what the user asked for? If the length changed, check that this is intended too, and read `scene_alignment`. If `audio.changed` is true, ask the user to listen to it, unless they wanted other sound |
    | `warn` | 0 | Look at `new_problems`. Fix it, or tell the user why it is on purpose |
    | `fail` | 1 | Something in `new_problems` broke. Use its `times` and `fix`, repair the code, render and compare again |
@@ -74,7 +76,7 @@ It prints the result as JSON, and saves `video-diff.json`, `before-after.html` a
 }
 ```
 
-Every result has all of these fields, also when something went wrong. Then the lists are empty and the rest is `null`.
+Every result has all of these fields, also when something went wrong. Then the lists are empty, `verdict` and `error` give the reason, `note` is empty, and `old`, `new`, `audio` and the file names are `null`.
 
 - Read `status` first, then `new_problems`. Those are the ones this change caused.
 - `times` is a list of `[start, end]` in seconds, and `at` is in seconds too. Use them to find the scene in the code. `times` can be empty when a problem has no single place, such as missing sound.
@@ -82,7 +84,7 @@ Every result has all of these fields, also when something went wrong. Then the l
 - `short_flash` is a `WARN` for a picture of up to about 0.2 seconds that only the new video has, such as one blank frame or a missing logo. It is not checked if the picture length or shape changed, or in videos over 10 minutes. No `short_flash` does not prove that nothing flashed.
 - `frozen` can also list several shots under 4 seconds that stopped moving. This is not noticed if the old video was already mostly still, such as slides.
 - `note` is one more sentence that the user should hear, or empty. It says why there was nothing to compare with, or that the scenes could not be lined up.
-- `error` is the reason if `status` is `error`, and `null` in every other case. `old` and `new` are `null` for a video that is missing or could not be read.
+- `error` is the reason if `status` is `error`, and `null` in every other case. With `error`, both `old` and `new` are `null`, also if only one video was bad.
 - `fps` is the frame rate, or `null` if the file does not say. If it changed, a few cuts can land one frame later. Then `status` can be `changed` with no real edit, so look at the pictures.
 - `kind` is `problem`, `changed`, `added` or `removed`. `old_at` and `new_at` are where to look in each video, and `at` is the place in the new one. `old_at` or `new_at` is `null` if that video doesn't have the scene. `old_at` is also `null` if nobody knows for sure where it was, and `note` says so. Then the old video may well have the scene.
 - `audio` says what happened to the sound, and is `null` if there was no old video:

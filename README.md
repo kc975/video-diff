@@ -2,6 +2,8 @@
 
 You changed the code that makes your video. Did the video break?
 
+For videos you make with code, such as a product demo, a lesson or an ad. Give it the video from before your change and the one from after. It says what got worse.
+
 ```bash
 video-diff old.mp4 new.mp4 --page
 ```
@@ -16,7 +18,7 @@ video-diff old.mp4 new.mp4 --page
 
 **More examples:** open [`docs/showcase.html`](docs/showcase.html) from a copy of this repository in your browser. It has four real results to click through. Every picture and message in it was made by the tool itself.
 
-It compares two renders of the same video and tells you what got worse. Problems the old video already had are not reported as new. It runs on your computer with Python and ffmpeg: no AI, no account, no upload.
+A "render" is the video file your code makes. Problems the old video already had are not reported as new. It looks for technical breakage, such as a black scene or lost sound. It does not check whether your words or facts are right. It runs on your computer with Python and ffmpeg: no AI, no account, no upload.
 
 ## Install
 
@@ -44,7 +46,11 @@ pip install git+https://github.com/kc975/video-diff
 
 **`error: externally-managed-environment`?** Python from Homebrew, Ubuntu or Debian does not let `pip` install into it. Use one of the first two, or `pip` inside a virtual environment.
 
-There are no other packages to install. You can also skip all of this: clone this repository and run `python3 -m video_diff` inside it.
+There are no other packages to install. You can also skip all of this: clone this repository and run `python3 -m video_diff` inside it. Give it the full paths of your videos, and a folder for the results:
+
+```bash
+python3 -m video_diff /path/to/old.mp4 /path/to/new.mp4 --page --out /path/to/results
+```
 
 ## Try it in a minute
 
@@ -88,7 +94,9 @@ video-diff old.mp4 out/video.mp4 --page
 | `--no-pictures` | Skips the before/after pictures |
 | `--out DIR` | Saves the results somewhere other than `video-diff-out`. Two runs at the same time each need their own folder |
 
-`--old FILE --new FILE` works too. `video-diff --help` lists the rest.
+`--old FILE --new FILE` works too. With no old video, `video-diff --new FILE` checks the new one on its own. `video-diff --help` lists the rest.
+
+A new run replaces the results of the last one in the same folder. The terminal only counts older problems. Their names are in `video-diff.json`, under `older_problems`.
 
 | Exit code | Meaning |
 |---|---|
@@ -157,7 +165,7 @@ For any other agent, add a line to its instructions file: "After changing video 
 
 | `status` | Meaning | Exit code |
 |---|---|---|
-| `ok` | No problem and no visible change was found | 0 |
+| `ok` | No new problem and no change was found. There may still be `older_problems` | 0 |
 | `changed` | The picture, the sound or the length changed. Someone should look at the `moments`, which have a time for each video, and listen if `audio` says so | 0 |
 | `warn` | A new warning | 0 |
 | `fail` | A new failure | 1 |
@@ -309,6 +317,7 @@ jobs:
 - **It finds technical breakage, not wrong content.** A wrong caption, the wrong clip or text that runs off the screen passes. When the picture changed you get before/after pictures from up to three scenes, and you have to look at them. Small changes, such as a line of small text, may be missed. So "Nothing got worse" does not prove that nothing changed.
 - **It hears that the sound is different, not whether it is right.** So other music never fails the check. It compares how the sound is spread from low to high, not words or tunes:
   - **False alarms:** none in 1,238 tries with 146 sounds (music, voices, ringtones and noise), each saved again in 7 to 15 ways, such as AAC, MP3, Opus and one channel. The limits were adjusted on 27 of those sounds, and the other 119 were new to it. Strong effects, such as a lot of extra bass or squeezing loud and quiet parts together, can count as other sound.
+  - **Music that repeats:** the delay it names can be off by a whole repeat. In one test, sound that came 0.4s late was reported as 1.4s late.
   - **What it can miss:** a change shorter than about half a second, quiet music that is gone from under a louder voice, a steady hum or noise that only moved, and one short word that the same voice says in another way.
   - **If the length changed,** sound is compared across matched scenes when enough of them line up (and compared normally if only the container length changed while the picture kept its length). When sound cannot be compared, the summary says so explicitly.
   - **Both channels are mixed into one,** so it does not notice if only the left or right one is lost.
