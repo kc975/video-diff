@@ -39,6 +39,12 @@ def play(video, jobs, folder, seconds=0, at=None):
     disturb each other, and each gives exactly what it would give on its own. `at` is where to start, in seconds.
     What is written for every single picture is too much to keep in memory if the video is long, so leave it on disk.
     """
+    def start(words):
+        # Two videos often play at once and share the computer, so allow twice the usual time.
+        # The jobs already run next to each other, so more than 2 threads for each only gets in the way.
+        return run(["ffmpeg", "-v", "error", "-nostdin", "-y", "-filter_threads", "2", "-filter_complex_threads", "2", *LOCAL_ONLY,
+                    *(["-ss", f"{at:.3f}"] if at is not None else []), "-i", str(video), *words], folder=folder, seconds=2 * seconds)
+
     # All jobs share one filter graph. With a graph each, ffmpeg 9 waits forever if the picture holds still for some seconds
     # in the file itself: a job that fills the hold with copies ("fps=2") and one that doesn't end up waiting for each other.
     streams = {}
@@ -47,17 +53,13 @@ def play(video, jobs, folder, seconds=0, at=None):
     graph = ";".join([f"[{stream}]split={len(names)}{''.join(names)}" for stream, names in streams.items()]
                      + [f"[in{number}]{filters}[out{number}]" for number, (_, filters, _) in enumerate(jobs)])
     shared = ["-filter_complex", graph, *(word for number, (_, _, to) in enumerate(jobs) for word in ("-map", f"[out{number}]", *to))]
-    # A shared graph fails as a whole if one job gets no picture at all, as in a clip under a quarter of a second.
-    apart = [word for stream, filters, to in jobs for word in ("-map", stream, "-vf", filters, *to)]
     try:
-        for words in (shared, apart):
-            # Two videos often play at once and share the computer, so allow twice the usual time.
-            # The jobs already run next to each other, so more than 2 threads for each only gets in the way.
-            result = run(["ffmpeg", "-v", "error", "-nostdin", "-y", "-filter_threads", "2", "-filter_complex_threads", "2", *LOCAL_ONLY,
-                          *(["-ss", f"{at:.3f}"] if at is not None else []), "-i", str(video), *words],
-                         folder=folder, seconds=2 * seconds)
-            if result.returncode <= 0 or "No space left on device" in result.stderr:
-                break
+        result = start(shared)
+        if result.returncode > 0 and len(jobs) > 1 and "No space left on device" not in result.stderr:
+            # A shared graph fails as a whole if one job gets no picture at all, as in a clip under a quarter of a second.
+            # So do each job by itself. That is slower, but one job alone can't wait for another.
+            alone = [start(["-map", stream, "-vf", filters, *to]) for stream, filters, to in jobs]
+            result = next((one for one in alone if one.returncode), alone[0])
     except OSError as error:
         raise CannotCheck(f"temporary files cannot be saved ({error.strerror}).")
     if result.returncode in (-9, -15):  # someone stopped ffmpeg, such as a computer without enough memory. Nor is that

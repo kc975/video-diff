@@ -785,6 +785,6 @@ def check(video):
     return {"seconds": round(seconds, 2), "video_seconds": round(video_seconds, 2),
             "picture_seconds": rest["picture_seconds"], "width": width, "height": height,
             "ratio": round(ratio, 4), "fps": fps, "black_parts": rest["black"], "black_tail_flat": rest["tail_flat"],
-            "still": still, "copies": rest["copies"], "sound": heard, "flash": rest["flash"],
+            "still": still, "starts": times, "copies": rest["copies"], "sound": heard, "flash": rest["flash"],
             "colours": [stream.get(name) for name in ("pix_fmt", "color_range", "color_space")],
             "checks": [dict(zip(("id", "name", "status", "detail", "data"), result)) for result in results]}

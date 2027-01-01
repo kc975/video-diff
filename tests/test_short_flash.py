@@ -67,7 +67,7 @@ class ShortFlash(CommandCase):
             for first in (rate + 1, rate + 2, rate + 3):
                 with self.subTest(rate=rate, first=first):
                     clip = self.clip(f"seen{first}", rate, f"drawbox=color=white:t=fill:enable='eq(n,{first})'")
-                    video = {"path": clip, "seconds": 3.5, "fps": rate}
+                    video = {"path": clip, "seconds": 3.5, "starts": [number / rate for number in range(int(3.5 * rate))]}
                     flash = {"id": "short_flash", "level": "WARN", "stretches": [[first / rate, (first + 1) / rate]]}
                     moment, = pictures.choose_moments([flash], video, video)
                     picture, = pictures.grab(video, moment.at, (160, 96))

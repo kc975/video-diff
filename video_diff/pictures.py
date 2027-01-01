@@ -1,4 +1,5 @@
 """Pick the moments worth looking at, and draw before/after pictures of them with nothing but ffmpeg."""
+from bisect import bisect_right
 import math
 import re
 import tempfile
@@ -155,9 +156,11 @@ def grab(video, at, *sizes):
     jobs = [("0:V:0", f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
                       f"pad={width}:{height}:-1:-1:color=0x808080,format=rgb24",
              ("-frames:v", "1", "-f", "rawvideo", str(number))) for number, (width, height) in enumerate(sizes)]
-    # ffmpeg starts with the first picture after this time, but a viewer still sees the one before it. For a flash of one
-    # picture that is the difference between showing it and missing it.
-    shown = max(0.0, at - 1 / video["fps"] + 0.002) if video.get("fps") else at
+    # ffmpeg starts with the first picture after this time, but a viewer still sees the one before it. That matters for a flash
+    # of one picture, and for a screen recording that holds one picture for a long time. So start just before that one.
+    starts = video.get("starts") or []
+    number = bisect_right(starts, at + 0.001) - 1
+    shown = max(0.0, starts[number] - 0.002) if number >= 0 else at
     with temporary_folder() as folder:
         play(video["path"], jobs, folder, at=shown)
         files = [folder / str(number) for number in range(len(sizes))]

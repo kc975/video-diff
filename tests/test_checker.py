@@ -410,6 +410,20 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class PictureThatStays(unittest.TestCase):
+    def test_a_moment_in_a_long_hold_shows_the_picture_that_is_on_screen(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder, "clip.mp4")
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=black:s=160x90:r=30:d=12", "-vf",
+                            "drawbox=color=white:t=fill:enable='gte(t,10)',select='lt(t,1)+gte(t,10)'",
+                            "-pix_fmt", "yuv420p", str(path)], check=True)
+            video = measure.measure(path)
+            for at, white in ((0.5, False), (1.5, False), (9.5, False), (10.5, True)):
+                with self.subTest(at=at):
+                    picture, = pictures.grab(video, at, (160, 90))
+                    self.assertEqual(white, max(picture) > 200)
+
+
 class SoundLongerThanThePicture(unittest.TestCase):
     def test_a_file_that_only_knows_the_length_of_its_sound_is_healthy(self):
         with tempfile.TemporaryDirectory() as folder:
