@@ -178,7 +178,7 @@ jobs:
     permissions:
       contents: write # saves the pictures on a branch of their own
       pull-requests: write # leaves the comment
-    uses: kc975/video-diff/.github/workflows/check.yml@cd8373d8893ce905b214787a91246b2c8cb127c8 # 0.1.1
+    uses: kc975/video-diff/.github/workflows/check.yml@c940c9ce5eadd92f416f1a7d023fc74fa53a3b4f # 0.2.0
     with:
       render: npx --yes hyperframes@0.10.74 render . -o out/video.mp4 --quality draft --workers 1 --strict
       video: out/video.mp4
@@ -204,7 +204,7 @@ jobs:
     permissions:
       contents: write # saves the pictures on a branch of their own
       pull-requests: write # leaves the comment
-    uses: kc975/video-diff/.github/workflows/check.yml@cd8373d8893ce905b214787a91246b2c8cb127c8 # 0.1.1
+    uses: kc975/video-diff/.github/workflows/check.yml@c940c9ce5eadd92f416f1a7d023fc74fa53a3b4f # 0.2.0
     with:
       setup: npm ci
       render: npx remotion render MyComp out/video.mp4 --concurrency=1
@@ -231,7 +231,7 @@ jobs:
     permissions:
       contents: write # saves the pictures on a branch of their own
       pull-requests: write # leaves the comment
-    uses: kc975/video-diff/.github/workflows/check.yml@cd8373d8893ce905b214787a91246b2c8cb127c8 # 0.1.1
+    uses: kc975/video-diff/.github/workflows/check.yml@c940c9ce5eadd92f416f1a7d023fc74fa53a3b4f # 0.2.0
     with:
       folder: remotion-composer
       setup: npm ci
@@ -257,7 +257,7 @@ jobs:
     permissions:
       contents: write # saves the pictures on a branch of their own
       pull-requests: write # leaves the comment
-    uses: kc975/video-diff/.github/workflows/check.yml@cd8373d8893ce905b214787a91246b2c8cb127c8 # 0.1.1
+    uses: kc975/video-diff/.github/workflows/check.yml@c940c9ce5eadd92f416f1a7d023fc74fa53a3b4f # 0.2.0
     with:
       setup: |
         sudo apt-get update
