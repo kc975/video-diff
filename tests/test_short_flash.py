@@ -126,6 +126,21 @@ class ShortFlash(CommandCase):
             with self.subTest(before=before):
                 self.assertEqual(self.warning(before, after), [])
 
+    def test_two_pulse_rapid_blink_in_edited_scene_does_not_warn(self):
+        # In A B A B A (1f or 2f pulses with <= 0.2s gap), the normal background between the
+        # two repeated pulses must not trigger a false warning.
+        before = self.clip("rapid-old", 30, "null")
+        for name, enable in (
+            ("rapid-1f", "eq(n,30)+eq(n,32)"),
+            ("rapid-2f", "between(n,30,31)+between(n,34,35)"),
+        ):
+            with self.subTest(name=name):
+                after = self.clip(
+                    name, 30,
+                    f"drawbox=color=0x366722:t=fill,drawbox=color=white:t=fill:enable='{enable}'",
+                )
+                self.assertEqual(self.warning(before, after), [])
+
     def test_localized_single_frame_logo_dropout_warns_in_unedited_and_edited_scenes(self):
         # A small ~2.5% logo disappears for a single frame and returns immediately.
         logo = "drawbox=x=24:y=36:w=22:h=22:color=0xd0d0d0:t=fill"
@@ -184,3 +199,18 @@ class SimilarMoment(unittest.TestCase):
         dropped = tuple(old_bg if i == 20 else with_logo for i in range(48))
         self.assertEqual(len(with_logo), FRAME_SIZE)
         self.assertEqual(find((times, (with_logo,) * 48), (times, dropped), .25, 1.6), [[20 / 30, 21 / 30]])
+
+    def test_sandwiched_background_between_two_repeated_pulses_is_suppressed(self):
+        times = tuple(i / 30 for i in range(48))
+        old_bg = grid_frame((30, 128, 128))
+        new_bg = grid_frame((120, 128, 128))
+        pulse_b = grid_frame((220, 128, 128))
+        pulse_c = grid_frame((120, 220, 40))
+        # Rapid 1-frame and 2-frame A B A B A pulses stay quiet.
+        ababa_1f = tuple(pulse_b if i in (20, 22) else new_bg for i in range(48))
+        ababa_2f = tuple(pulse_b if i in (20, 21, 24, 25) else new_bg for i in range(48))
+        self.assertEqual(find((times, (old_bg,) * 48), (times, ababa_1f), .25, 1.6), [])
+        self.assertEqual(find((times, (old_bg,) * 48), (times, ababa_2f), .25, 1.6), [])
+        # Two different glitches (A B A C A) are not repeats and still warn.
+        abaca = tuple(pulse_b if i == 20 else pulse_c if i == 22 else new_bg for i in range(48))
+        self.assertEqual(find((times, (old_bg,) * 48), (times, abaca), .25, 1.6), [[20 / 30, 21 / 30], [22 / 30, 23 / 30]])

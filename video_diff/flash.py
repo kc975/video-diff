@@ -136,6 +136,14 @@ def repeated_returns(returns):
                 continue
             repeated.update(span for span in spans if span[1] <= other_spans[-1][0] or other_spans[0][1] <= span[0])
             repeated.update(span for span in other_spans if span[1] <= spans[-1][0] or spans[0][1] <= span[0])
+    # A rapid two-pulse blink (A B A B A) creates an inverted middle return (B -> A -> B) for the
+    # normal background frame(s) sitting directly between the two repeated pulses. Suppress it too.
+    if repeated:
+        repeated_starts = {start for start, _ in repeated}
+        repeated_ends = {stop for _, stop in repeated}
+        for start, stop, _ in returns:
+            if start in repeated_ends and stop in repeated_starts:
+                repeated.add((start, stop))
     return repeated
 
 
