@@ -111,6 +111,35 @@ class Matching(unittest.TestCase):
             # Appending static outro cards while keeping all prior motion intact does not trigger.
             self.assertEqual(compare.compare(video([], 10.0), video([[10, 13.5], [13.5, 17], [17, 20.5]], 20.5))["new"], [])
 
+    def test_slides_that_lose_every_animation_are_reported(self):
+        def video(still, seconds=12.0, black=()):
+            return {"path": "x.mp4", "seconds": seconds, "picture_seconds": seconds, "width": 180, "height": 320,
+                    "ratio": 0.5625, "problems": {}, "black": list(black), "still": still}
+        animated = video([[0.5, 4], [4.5, 8], [8.5, 12]])  # three short slide-ins
+        cuts = video([[0, 3], [3, 6], [6, 9], [9, 12]])
+        new = compare.compare(animated, cuts)["new"]
+        self.assertEqual([(p["id"], p["level"], p["stretches"]) for p in new], [("frozen", "WARN", [[0, 0.5], [4, 4.5], [8, 8.5]])])
+        for case, old, changed in (("one animation is left", animated, video([[0, 3], [3, 6], [6.5, 12]])),
+                                   ("only two animations before", video([[0.5, 4], [4.5, 12]]), cuts),
+                                   ("the old one only cut too", cuts, cuts),
+                                   ("another length", animated, video([[0, 5], [5, 10], [10, 15]], 15.0)),
+                                   ("the gaps were black", video(animated["still"], black=[[0, 0.5], [4, 4.5]]), cuts)):
+            with self.subTest(case):
+                self.assertEqual(compare.compare(old, changed)["new"], [])
+
+    def test_a_stopped_animation_in_real_slides_is_found(self):
+        def slides(path, x):
+            graph = ("color=0xfcfaf2:s=180x320:r=10:d=16[bg];color=0x283c5a:s=60x60:r=10:d=16[box];"
+                     f"[bg][box]overlay=x='{x}':y=100:shortest=1,format=yuv420p")
+            subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-y", "-filter_complex", graph, "-c:v", "libx264",
+                            "-preset", "ultrafast", "-threads", "2", str(path)], check=True, timeout=120)
+            return measure.measure(path)
+        with tempfile.TemporaryDirectory() as folder:
+            old = slides(Path(folder, "old.mp4"), "20+200*max(0,0.5-mod(t,4))")  # slides in every 4 s
+            new = slides(Path(folder, "new.mp4"), "20+30*floor(t/3)")  # only jumps
+            self.assertEqual([p["id"] for p in compare.judge(old, new)["groups"]["new"]], ["frozen"])
+            self.assertEqual(compare.judge(old, old)["groups"]["new"], [])
+
     def test_untrusted_text_is_made_harmless(self):
         text = report.safe("a\n@team <img src=x> [link](http://x.test) #12 `code` |")
         for bad in ("\n", "@team", "<img", "[link", " #1", "http://", " `", " |"):

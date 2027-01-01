@@ -1,5 +1,6 @@
 """Sort the problems of two videos into new, fixed and already there, and give a verdict."""
 from . import sound
+from .checker import STILL_MIN
 from .flash import find as find_flashes
 from .measure import DARK_EDGES, covered, lit, nearly_still, overlap
 from .scene_align import describe
@@ -17,6 +18,8 @@ MULTI_STILL_COUNT = 2      # at least this many newly-frozen shots (not a single
 MULTI_STILL_SECONDS = 6.0  # total newly-frozen time, so two brief cards in a short clip don't trigger it
 MULTI_STILL_SHARE = 0.50   # newly-frozen shots cover at least half the new video
 MULTI_STILL_JUMP = 0.45    # new >=2s still share exceeds old >=1s still share by at least this much
+MOVE = 0.2                 # movement this long between still parts is an animation. A hard cut takes no time
+MOVES = 3                  # the old video needs this many of them before losing every one is worth a warning
 ALWAYS_BROKEN = ("black", "cutoff")  # a failure even without an old video. No sound or black bars can be on purpose
 ORDER = ("black", "almost_black", "bars", "no_audio", "too_short", "cutoff", "shape", "picture_ends", "flicker",
          "short_flash", "strip_top", "strip_bottom", "strip_left", "strip_right", "frozen", "silence", "almost_silent", "quiet",
@@ -149,7 +152,7 @@ def compare(old, new):
             groups["new"].append({"id": "short_flash", "level": "WARN",
                                   "text": "a brief picture appears only in the new video", "stretches": flashes})
     if not any(p["id"] in ("black", "frozen") for p in groups["new"]):
-        extra = multi_still(old, new, moved)
+        extra = multi_still(old, new, moved) or (None if moved else motion_gone(old, new))
         if extra:
             groups["new"].append(extra)
     one_volume(groups, volume)
@@ -194,6 +197,33 @@ def multi_still(old, new, moved):
     if len(newly) >= MULTI_STILL_COUNT and round(total, 2) >= MULTI_STILL_SECONDS and total / new_seconds >= MULTI_STILL_SHARE:
         return {"id": "frozen", "level": "WARN", "text": "the picture is frozen", "stretches": newly}
     return None
+
+
+def movements(video):
+    """Return the [start, end] parts of MOVE seconds or more between the still parts."""
+    at, found = 0.0, []
+    end = video.get("picture_seconds") or 0
+    for start, stop in [*(video.get("still") or []), [end, end]]:
+        if round(start - at, 2) >= MOVE:
+            # A still part this short at the very end is not recorded, so that gap says nothing.
+            if start < end or end - at > STILL_MIN + MOVE:
+                found.append([round(at, 2), round(start, 2)])
+        at = stop
+    return found
+
+
+def motion_gone(old, new):
+    """Catch animations that stopped in a video that was mostly still anyway, such as slides.
+
+    Only for the same picture length, and only if nothing in `new` moves any more: it just jumps from still to still.
+    """
+    if not new.get("still") or movements(new):
+        return None
+    was = [s for s in movements(old) if not covered(s, old.get("black") or [])]
+    if len(was) < MOVES:
+        return None
+    return {"id": "frozen", "level": "WARN", "stretches": was,
+            "text": "the animation is gone and the picture only jumps from one still to the next. It used to move"}
 
 
 def drop_still(problem, other):
