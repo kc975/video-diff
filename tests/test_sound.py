@@ -287,6 +287,74 @@ class TheNumbers(unittest.TestCase):
             self.assertTrue(text.startswith(says) if says else not text, (was, now, text))
 
 
+def rows(seconds, *parts):
+    """Made-up bands with all sound in the lowest one. parts: (start, end, dB, or None for nothing), and later ones win."""
+    levels = [None] * round(seconds / sound.STEP)
+    for start, end, db in parts:
+        levels[round(start / sound.STEP):round(end / sound.STEP)] = [db] * (round(end / sound.STEP) - round(start / sound.STEP))
+    return array("f", (value for db in levels for value in [0.0 if db is None else 10 ** (db / 30)] + [0.0] * (sound.BANDS - 1)))
+
+
+def measured(lufs=-16.0, peak=-3.0, mean=-20.0, silent=(), top=0, heard=None, seconds=20.0):
+    """A video with these numbers for its sound."""
+    found = checker.sound_results((mean, peak, lufs, [list(gap) for gap in silent], top))
+    checks = [dict(zip(("id", "name", "status", "detail", "data"), result)) for result in found]
+    return {"seconds": seconds, "width": 180, "height": 320, "ratio": 0.5625, "checks": checks, "sound": heard,
+            "problems": measure.problems_in(checks, seconds, [])}
+
+
+class AlreadyLikeThat(unittest.TestCase):
+    """Saving a video again can push a number just over a limit. Only that is left out, never a real fault."""
+
+    def new(self, old, new):
+        return [problem["id"] for problem in compare.compare(old, new)["new"]]
+
+    def test_a_peak_that_was_already_at_the_top_is_not_new(self):
+        self.assertEqual(self.new(measured(-14, -0.2, top=310), measured(-14, 0.0, top=427)), [])
+
+    def test_new_distortion_is_a_problem_at_any_loudness(self):
+        for case, old, new in (("no limiter any more", measured(-14, -1.0), measured(-14, 0.0, top=9000)),
+                               ("one loud moment", measured(-16, -0.8, top=4), measured(-15.6, 0.0, top=600)),
+                               ("quieter as a whole", measured(-16, -0.8, top=4), measured(-21, 0.0, top=9)),
+                               ("much louder", measured(-16, -0.2, top=300), measured(-12, 0.0, top=500)),
+                               ("a longer video", measured(-16, -0.2, top=300), measured(-15.8, 0.0, top=500, seconds=30.0))):
+            with self.subTest(case):
+                self.assertEqual(self.new(old, new), ["clipping"])
+
+    def test_a_faint_part_saved_again_is_no_new_silence(self):
+        old = measured(heard=rows(20, (0, 20, -15), (5, 10, -46)))
+        new = measured(heard=rows(20, (0, 20, -15), (5, 10, -47)), silent=[(5, 10)])
+        self.assertEqual(self.new(old, new), [])
+
+    def test_music_lost_between_loud_words_is_a_new_silence(self):
+        def talk(db):
+            heard = rows(20, (0, 20, -15), (2.05, 3.05, db))
+            for step in (40, 61):  # the loud words end and start inside these steps
+                heard[step * sound.BANDS] = 10 ** (-15 / 30)
+            return heard
+        self.assertEqual(self.new(measured(heard=talk(-35)), measured(heard=talk(-50), silent=[(2.03, 3.07)])), ["silence"])
+
+    def test_a_short_word_lost_in_a_long_pause_is_a_new_silence(self):
+        old = measured(heard=rows(30, (0, 30, -15), (5, 17, -45), (10, 10.5, -32)), seconds=30.0)
+        new = measured(heard=rows(30, (0, 30, -15), (5, 17, -45)), silent=[(5, 17)], seconds=30.0)
+        self.assertEqual(self.new(old, new), ["silence"])
+
+    def test_sound_that_could_not_be_measured_is_not_called_quiet(self):
+        nothing = rows(20, (0, 20, -15), (5, 10, None))
+        self.assertEqual(self.new(measured(heard=nothing), measured(heard=nothing, silent=[(5, 10)])), ["silence"])
+
+    def test_a_very_quiet_sound_that_is_gone(self):
+        quiet, empty = measured(-50, -20, mean=-75), measured(None, -91.0, mean=-91.0)
+        checks = [dict(zip(("id", "name", "status", "detail", "data"), result)) for result in checker.sound_results(None)]
+        no_track = {**quiet, "checks": checks, "problems": measure.problems_in(checks, 20.0, [])}
+        for new in (empty, no_track):
+            found = compare.compare(quiet, new)["new"]
+            self.assertEqual([(p["id"], p["level"], p["text"]) for p in found],
+                             [("no_audio", "WARN", "the sound is gone. It was very quiet before")])
+        self.assertEqual(self.new(empty, no_track), [])
+        self.assertEqual(self.new(quiet, quiet), [])
+
+
 class WithoutBands(SoundCase):
     def test_a_sound_that_ffmpeg_cannot_split_is_still_checked(self):
         film = self.film("music")

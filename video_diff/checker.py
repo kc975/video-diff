@@ -505,7 +505,7 @@ def glitch_result(copies, times, seconds, bar_sides=""):
 
 
 def scan_sound(video, stream, seconds, folder):
-    """Listen to the whole track once. Return (mean dB, peak dB, LUFS, silent gaps), or None if it is empty.
+    """Listen to the whole track once. Return (mean dB, peak dB, LUFS, silent gaps, samples in the loudest 1 dB), or None if it is empty.
 
     What sound.py needs to compare it with another video ends up in `folder`.
     """
@@ -540,7 +540,8 @@ def scan_sound(video, stream, seconds, folder):
         elif silent:
             silent[-1][1] = float(value)
     lufs = float(loud[-1]) if loud else NO_LUFS
-    return float(mean[-1]), float(peak[-1]), lufs if lufs > NO_LUFS else None, gaps(silent, seconds)
+    top = re.findall(r"histogram_0db: (\d+)", result.stderr)
+    return float(mean[-1]), float(peak[-1]), lufs if lufs > NO_LUFS else None, gaps(silent, seconds), int(top[-1]) if top else 0
 
 
 def gaps(pairs, seconds):
@@ -642,8 +643,8 @@ def sound_results(sound):
         return [("audio_track", "Audio track", "FAIL", "no audio track", {"present": False}),
                 ("loudness", "Loudness", "SKIP", "no audio to measure", {}),
                 ("dead_air", "Dead air", "SKIP", "no audio to measure", {})]
-    mean, peak, lufs, silent = sound
-    levels = {"mean_db": mean, "peak_db": peak, "lufs": lufs}
+    mean, peak, lufs, silent, top = sound
+    levels = {"mean_db": mean, "peak_db": peak, "lufs": lufs, "samples_at_top": top}
     text = f"average {mean:.1f} dB, peak {peak:.1f} dB"
     results = [("audio_track", "Audio track", "PASS", "found", {"present": True})]
     if mean < MUTE_DB:

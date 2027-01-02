@@ -140,6 +140,8 @@ def compare(old, new):
                 groups["fixed"].append(dict(was, stretches=gone))
             if len(now["stretches"]) > len(worse):
                 groups["existing"].append(dict(now, stretches=[s for s in now["stretches"] if s not in worse]))
+        elif key == "no_audio" and sound.lost_quiet_track(old, new):
+            groups["new"].append(dict(now, level="WARN", text="the sound is gone. It was very quiet before"))
         elif now["level"] == "FAIL" and was["level"] == "WARN":
             groups["new"].append(now)
         else:
@@ -147,6 +149,11 @@ def compare(old, new):
     if not moved:  # a part that was still all along is neither new nor fixed
         for name, other, stuck in (("new", old, new), ("fixed", new, None)):
             groups[name] = [p for p in (drop_still(p, other, stuck) for p in groups[name]) if p]
+        for problem in [p for p in groups["new"] if p["id"] == "silence"]:
+            left = [gap for gap in problem["stretches"] if not sound.just_as_quiet(old, new, gap)]
+            groups["new"] = [dict(p, stretches=left) if p is problem else p for p in groups["new"] if p is not problem or left]
+    if not moved and sound.just_as_loud(old, new):
+        groups["new"] = [p for p in groups["new"] if p["id"] != "clipping"]
     if not moved and abs(old["ratio"] / new["ratio"] - 1) <= 0.02:
         flashes = find_flashes(old.get("flash"), new.get("flash"), LENGTH_CHANGED, new.get("picture_seconds"))
         covered_by = [s for p in groups["new"] if p["id"] in ("flicker", "black") for s in (p["stretches"] or ())]

@@ -32,6 +32,10 @@ SEARCH = 1200        # steps to try every shift on, or a long video would take l
 EXPLAINS = 0.5       # the shifted sound has to be at least this much closer than the unshifted one
 FAINT_LUFS = -45     # hardly anyone hears a sound this quiet, so changes below it do not count
 LOUDER = 6.0         # dB. A change in volume that everyone notices
+AS_QUIET = 3.0       # dB. Saving a sound again can push a faint part just under the limit for silence, but moves it less than this
+AS_LOUD = 1.0        # dB. The same for how loud the whole video is
+AS_OFTEN = 2         # and for how often it gets within 1 dB of the top: new distortion does that many times more often
+AUDIBLE_PEAK = -40   # dB. A track with a peak above this has something to hear, even if it is practically silent on average
 NEAR_SILENCE_DB = -38.0  # RMS dB below which a sudden drop counts as almost silent
 DROP_DB = 18.0       # dB quieter than both the old video there and the rest of the new video
 DROP_WINDOW = 10     # steps (0.5 s) to average power over when looking for near-silence drops
@@ -168,10 +172,40 @@ def changed_parts(old, new, shift=0):
         sum(share >= OTHER_SOUND for share in heard) / len(heard) if heard else 0.0)
 
 
+def levels(video):
+    """What was measured about the volume: "lufs", how loud people hear it, and "peak_db". Empty without a track."""
+    checks = {check["id"]: check for check in video.get("checks", [])}
+    return checks.get("loudness", {}).get("data", {})
+
+
 def lufs(video):
     """How loud people hear this video, or None if it has no sound worth measuring."""
-    checks = {check["id"]: check for check in video.get("checks", [])}
-    return checks.get("loudness", {}).get("data", {}).get("lufs")
+    return levels(video).get("lufs")
+
+
+def just_as_loud(old, new):
+    """True if the new sound is no louder, and the old one came within 1 dB of the top about as often."""
+    was, now = lufs(old), lufs(new)
+    return (None not in (was, now) and now - was < AS_LOUD
+            and levels(new).get("samples_at_top", 1) <= AS_OFTEN * levels(old).get("samples_at_top", 0))
+
+
+def just_as_quiet(old, new, gap):
+    """True if the old sound was about as quiet in every half second of this silence. For videos of the same length."""
+    first, last = math.ceil(gap[0] / STEP) + 1, int(gap[1] / STEP) - 1  # the steps at both ends hold some of the loud sound
+    was, now = (step_powers(video.get("sound") or [])[first:last] for video in (old, new))
+    if not was or len(was) != len(now) or max(was) <= 1e-11:
+        return False  # nothing to go by, such as two channels that cancel each other out
+
+    def level(powers):
+        return 10 * math.log10(max(sum(powers) / len(powers), 1e-12))
+    return all(level(was[at:at + DROP_WINDOW]) - level(now[at:at + DROP_WINDOW]) < AS_QUIET
+               for at in range(max(1, len(was) - DROP_WINDOW + 1)))
+
+
+def lost_quiet_track(old, new):
+    """True if the new video has no sound or an empty track, and the old one had a very quiet one that could still be heard."""
+    return levels(new).get("peak_db", -99) <= AUDIBLE_PEAK < levels(old).get("peak_db", -99)
 
 
 def louder_by(old, new):

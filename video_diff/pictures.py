@@ -21,6 +21,7 @@ COLOUR_SHARE = 0.004
 SOFT_PIXEL = 8         # a softer change, such as a warmer colour: averaged over big blocks, re-encoding stays under this
 SOFT_SHARE = 0.05      # and it has to cover this much of the picture
 SMALL_SHARE = 0.0004   # a small change, such as one word: much less, if it is close together and stays for half a second
+CLOSE_TOGETHER = 0.05  # only outline a small change if at least this share of the outline did change
 NEAR = range(-2, 3)    # "close together": no more than this many pixels apart, on the 320 wide pictures that are compared
 MAX_CHANGES = 3        # scenes to show when nothing got worse but the picture changed
 MARK_UP_TO = 0.4       # only outline a change that covers less of the picture than this, or the outline says nothing
@@ -193,15 +194,34 @@ def grab_both(old, new, places, *sizes):
         return {place: results(jobs) for place, jobs in waiting.items()}
 
 
+def soft_share(before, after, width, height, block=16):
+    """The share of blocks whose average colour changed a little or more. Averaging hides what saving again does to single pixels."""
+    changed = total = 0
+    for top in range(0, height - block + 1, block):
+        for left in range(0, width - block + 1, block):
+            places = [(y * width + x) * 3 for y in range(top, top + block, 4) for x in range(left, left + block, 4)]
+            total += 1
+            changed += any(abs(sum(before[i + c] - after[i + c] for i in places)) > SOFT_PIXEL * len(places) for c in range(3))
+    return changed / total if total else 0.0
+
+
 def changed_box(before, after, width, height):
     """Return (left, top, right, bottom) around what changed, or None if that is nothing or a big part of the picture."""
     spots = [(x, y) for y in range(0, height, 2) for x in range(0, width, 2)
              if any(abs(before[i] - after[i]) > CHANGED_PIXEL for i in range((y * width + x) * 3, (y * width + x) * 3 + 3))]
-    if len(spots) < CHANGED_SHARE / 2 * width * height / 4:
+    marked = set(spots)  # a lone pixel far away must not stretch the box
+    spots = [(x, y) for x, y in spots
+             if any((x + right, y + down) in marked for right in (-2, 0, 2) for down in (-2, 0, 2) if right or down)]
+    few = len(spots) < CHANGED_SHARE / 2 * width * height / 4  # such as one other number
+    if few and soft_share(before, after, width, height) >= SOFT_SHARE:
+        return None  # a big part changed a little too, so an outline around one detail would mislead
+    if len(spots) < SMALL_SHARE / 2 * width * height / 4:
         return None
     stray = len(spots) // 200  # a few lone pixels must not stretch the box
     across, down = (sorted(values)[stray:len(spots) - stray] for values in zip(*spots))
     left, top, right, bottom = across[0], down[0], across[-1] + 2, down[-1] + 2
+    if few and len(spots) < CLOSE_TOGETHER * (right - left) * (bottom - top) / 4:
+        return None  # only loose pixels here and there
     return (left, top, right, bottom) if (right - left) * (bottom - top) < MARK_UP_TO * width * height else None
 
 

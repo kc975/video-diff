@@ -285,6 +285,31 @@ class YellowBox(unittest.TestCase):
         self.assertIn(bytes((255, 214, 10)), bytes(canvas.pixels))
 
 
+class SmallYellowBox(YellowBox):
+    """One other number or word in a picture of the usual size."""
+    size = (360, 640)
+    test_the_line_stays_outside_what_changed = None
+
+    def test_big_change_or_none_is_not(self):
+        self.assertIsNone(self.box((10, 10, 340, 500)))
+        self.assertIsNone(self.box())
+
+    def test_one_changed_number_is_outlined(self):
+        self.assertEqual(self.box((40, 20, 24, 8)), (40, 20, 64, 28))
+
+    def test_a_lone_pixel_does_not_hide_it(self):
+        self.assertEqual(self.box((40, 20, 24, 8), (300, 600, 2, 2)), (40, 20, 64, 28))
+
+    def test_loose_pixels_are_not_outlined(self):
+        self.assertIsNone(self.box(*((x, y, 2, 2) for x in range(0, 360, 60) for y in range(0, 640, 80))))
+        self.assertIsNone(self.box(*((x, y, 6, 4) for x in (0, 350) for y in (0, 300, 630))))
+
+    def test_a_soft_change_everywhere_is_not_outlined_at_one_detail(self):
+        canvas = pictures.Canvas(*self.size, (55, 20, 20))
+        canvas.fill(300, 600, 24, 8, (240, 240, 240))
+        self.assertIsNone(pictures.changed_box(self.picture(), bytes(canvas.pixels), *self.size))
+
+
 class EndToEnd(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
