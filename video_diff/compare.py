@@ -203,15 +203,16 @@ def multi_still(old, new, moved):
 
 
 def movements(video):
-    """Return the [start, end] parts of MOVE seconds or more between the still parts."""
+    """Return the [start, end] parts of MOVE seconds or more between the still parts. Black counts as still: nothing moves."""
     at, found = 0.0, []
     end = video.get("picture_seconds") or 0
-    for start, stop in [*(video.get("still") or []), [end, end]]:
+    black = (video.get("black_parts") or [[]])[0]  # also black that is too short to be a problem
+    for start, stop in [*sorted([*(video.get("still") or []), *black]), [end, end]]:
         if round(start - at, 2) >= MOVE:
             # A still part this short at the very end is not recorded, so that gap says nothing.
             if start < end or end - at > STILL_MIN + MOVE:
                 found.append([round(at, 2), round(start, 2)])
-        at = stop
+        at = max(at, stop)
     return found
 
 

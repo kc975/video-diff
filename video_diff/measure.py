@@ -36,13 +36,18 @@ def find_black(parts, seconds, picture_seconds=None, tail_flat=None):
     return black, [s for s in most if not covered(s, black)]
 
 
+def from_file(video, at):
+    """Turn a time counted from the first picture into one from the start of the file. The sound can start before the picture."""
+    return round(at + video.get("late", 0.0), 3)
+
+
 def lit(video, stretch):
     """Return the average share of the picture, from 0 to 1, that is not black during this stretch."""
     start, end = stretch
-    result = run(["ffmpeg", "-v", "error", "-nostdin", *LOCAL_AND_PIPE, "-ss", str(start),
+    result = run(["ffmpeg", "-v", "error", "-nostdin", *LOCAL_AND_PIPE, "-ss", str(from_file(video, start)),
                   "-i", str(video["path"]), "-map", "0:V:0", "-t", str(end - start), "-vf",
                   "scale=270:-2,format=gray,lut=y='255*gt(val,25)',signalstats,"
-                  "metadata=print:key=lavfi.signalstats.YAVG:file=-", "-f", "null", "-"])
+                  "metadata=print:key=lavfi.signalstats.YAVG:file=-", "-f", "null", "-"], seconds=end - start)
     shares = [float(value) / 255 for value in re.findall(r"YAVG=" + NUMBER, result.stdout)]
     return sum(shares) / len(shares) if shares else 0
 
@@ -50,10 +55,10 @@ def lit(video, stretch):
 def half_second_steps(video, stretch):
     """Return how much the picture changed, out of 255, from each half second of this stretch to the next."""
     start, end = stretch
-    result = run(["ffmpeg", "-v", "error", "-nostdin", *LOCAL_AND_PIPE, "-ss", str(start),
+    result = run(["ffmpeg", "-v", "error", "-nostdin", *LOCAL_AND_PIPE, "-ss", str(from_file(video, start)),
                   "-i", str(video["path"]), "-map", "0:V:0", "-t", str(max(1, end - start - 0.5)), "-vf",  # not the cut after it
                   "setpts=PTS-STARTPTS,fps=2,scale=270:480,format=gray,signalstats,"
-                  "metadata=print:key=lavfi.signalstats.YDIF:file=-", "-f", "null", "-"])
+                  "metadata=print:key=lavfi.signalstats.YDIF:file=-", "-f", "null", "-"], seconds=end - start)
     return [float(value) for value in re.findall(r"YDIF=" + NUMBER, result.stdout)][1:]  # the first has nothing before it
 
 

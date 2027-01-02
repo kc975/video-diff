@@ -128,9 +128,9 @@ class Matching(unittest.TestCase):
                 self.assertEqual(compare.compare(old, changed)["new"], [])
 
     def test_a_stopped_animation_in_real_slides_is_found(self):
-        def slides(path, x):
+        def slides(path, x, black=""):
             graph = ("color=0xfcfaf2:s=180x320:r=10:d=16[bg];color=0x283c5a:s=60x60:r=10:d=16[box];"
-                     f"[bg][box]overlay=x='{x}':y=100:shortest=1,format=yuv420p")
+                     f"[bg][box]overlay=x='{x}':y=100:shortest=1{black},format=yuv420p")
             subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-y", "-filter_complex", graph, "-c:v", "libx264",
                             "-preset", "ultrafast", "-threads", "2", str(path)], check=True, timeout=120)
             return measure.measure(path)
@@ -139,6 +139,13 @@ class Matching(unittest.TestCase):
             new = slides(Path(folder, "new.mp4"), "20+30*floor(t/3)")  # only jumps
             self.assertEqual([p["id"] for p in compare.judge(old, new)["groups"]["new"]], ["frozen"])
             self.assertEqual(compare.judge(old, old)["groups"]["new"], [])
+            # Black at the start or the end is not movement either.
+            for name, black in (("start", "lt(t,0.6)"), ("end", "gte(t,14.5)")):
+                with self.subTest(black=name):
+                    dark = [slides(Path(folder, f"{name}-{number}.mp4"), x, f",drawbox=color=black:t=fill:enable='{black}'")
+                            for number, x in enumerate(("20+200*max(0,0.5-mod(t,4))", "20+30*floor(t/3)"))]
+                    self.assertEqual([p["id"] for p in compare.judge(*dark)["groups"]["new"]], ["frozen"])
+                    self.assertEqual(compare.judge(dark[0], dark[0])["groups"]["new"], [])
 
     def test_a_mostly_still_recording_that_gets_stuck_is_found(self):
         def recording(path, x):

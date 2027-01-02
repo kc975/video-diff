@@ -17,7 +17,7 @@ except ImportError:  # Windows
 from . import __version__, pictures, report
 from .compare import (before_is_a_guess, compare_aligned_sound, could_be_another_scene, could_not_check, could_not_line_up,
                       judge, looks_different, other_picture_length, scenes_compared)
-from .measure import NoFile, look_at, measure
+from .measure import NoFile, from_file, look_at, measure
 from .scene_align import MAX_SECONDS, CannotAlign, align_videos, match_videos
 from .tools import BadFile, CannotCheck, Stopped, find_tools, helpers, results, say, stop_cleanly
 from .words import printable
@@ -249,11 +249,11 @@ def compare(args, out):
         # The same scene is at another time now, so look up where it was, or "before" would show some other scene.
         # A broken picture is worse news than an edit, so then the scenes are only matched and the edits are left out.
         if any(moment.level == "FAIL" for moment in moments):
-            stretches = [part for problem in result["groups"]["new"] for part in problem["stretches"] or []]
+            stretches = [[from_file(new, at) for at in part] for problem in result["groups"]["new"] for part in problem["stretches"] or []]
             matched, unknown = line_up(old, new, stretches)
-            moments = pictures.placed(moments, matched)
+            moments = pictures.placed(moments, matched, old, new)
             if not all(moment.sure for moment in moments):
-                if matched and all(moment.sure or matched.guess(moment.at) is not None for moment in moments):
+                if matched and all(moment.sure or matched.guess(from_file(new, moment.at)) is not None for moment in moments):
                     result = could_be_another_scene(result)
                 else:
                     result = before_is_a_guess(result, unknown or f"only the first {MAX_SECONDS // 60} minutes are read")
@@ -263,7 +263,7 @@ def compare(args, out):
         else:
             found, why = line_up(old, new)
             scenes = pictures.scene_moments(found) if found else []
-            moments = pictures.placed(moments, found)[:pictures.MAX_PICTURES - len(scenes)] + scenes
+            moments = pictures.placed(moments, found, old, new)[:pictures.MAX_PICTURES - len(scenes)] + scenes
             if found:
                 result = compare_aligned_sound(result, old, new, found)
     # A problem you can only hear must not hide a changed picture. Nor must a short flash or a frozen part, which say nothing
@@ -273,18 +273,20 @@ def compare(args, out):
                  for problem in result["groups"]["new"] if problem["id"] in pictures.ONLY_THERE for start, end in problem["stretches"]
                  # Only the first frozen parts get a picture. Something else can have changed in the others too.
                  if problem["id"] != "frozen" or any(start <= moment.at <= end for moment in moments)]
-        changes = pictures.biggest_changes(old, new, frames, known)[:pictures.MAX_PICTURES - len(moments)]
+        # Keep room for at least one change, however many flashes and frozen parts there are.
+        changes = pictures.biggest_changes(old, new, frames, known)[:max(1, pictures.MAX_PICTURES - len(moments))]
+        moments = moments[:pictures.MAX_PICTURES - len(changes)]
         moments += [pictures.Moment(at, "BIGGEST CHANGE" if len(changes) == 1 else f"CHANGE {number} OF {len(changes)}")
                     for number, at in enumerate(changes, 1)]
     result["moments"] = moments
     saved = []
     if not args.no_pictures:
-        places = [moment.places for moment in moments if moment.places not in frames]
+        places = [place for place in (pictures.shown_at(moment, old, new) for moment in moments) if place not in frames]
         frames.update(pictures.grab_both(old, new, places, pictures.panel_size(new)))
         with tempfile.TemporaryDirectory() as work:
             for moment in moments:
                 name = f"before-after-{len(saved) + 1}.jpg"
-                marked = pictures.picture(out / name, old, new, moment, frames[moment.places], Path(work))
+                marked = pictures.picture(out / name, old, new, moment, frames[pictures.shown_at(moment, old, new)], Path(work))
                 if marked is not None:
                     result["marked"] = result.get("marked", False) or marked
                     saved.append((name, moment.caption(bool(old))))

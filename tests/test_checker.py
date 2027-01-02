@@ -13,6 +13,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from video_diff import checker, decode, measure, pictures, tools  # noqa: E402
 from video_diff.compare import judge  # noqa: E402
+from video_diff.scene_align import Moment as SceneMoment  # noqa: E402
 
 CUTS = "negate=enable='lt(mod(t,4),2)'"  # flips the colours every 2 seconds, like a hard cut
 BRIGHT = "testsrc2=size=1080x1920:rate=30:duration=6,eq=brightness=0.3"
@@ -438,6 +439,63 @@ class PictureThatStartsLate(unittest.TestCase):
                     with self.subTest(delay=delay, number=number):
                         picture, = pictures.grab(video, number / 30 + 0.01, (160, 90))
                         self.assertEqual(white, max(picture) > 200)
+
+
+class SoundThatStartsLongBeforeThePicture(unittest.TestCase):
+    """Most times count from the first picture, but lining up scenes and jumping into a file count from the start of the file."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+
+    def clip(self, name, seconds, draw, back="gray"):
+        """A video without sound, and the same pictures after 5 seconds of only sound."""
+        plain, late = self.folder / f"{name}.mp4", self.folder / f"{name}-late.mp4"
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"color={back}:s=180x320:r=10:d={seconds}", "-vf", draw,
+                        "-pix_fmt", "yuv420p", str(plain)], check=True, timeout=60)
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"sine=d={seconds + 5}", "-itsoffset", "5", "-i", str(plain),
+                        "-map", "0:a", "-map", "1:v", "-c:v", "copy", "-c:a", "aac", str(late)], check=True, timeout=60)
+        return plain, late
+
+    def check(self, old, new):
+        done = subprocess.run([sys.executable, "-m", "video_diff", str(old), str(new), "--json", "--no-pictures", "--out",
+                               str(self.folder / "out")], capture_output=True, text=True, timeout=120,
+                              cwd=Path(__file__).resolve().parent.parent)
+        return json.loads(done.stdout)
+
+    def test_the_sound_does_not_go_on_after_the_picture(self):
+        for path in self.clip("whole", 6, "drawbox=x='mod(40*t,120)':y=20:w=40:h=40:color=white:t=fill"):
+            self.assertNotIn("picture_ends", measure.measure(path)["problems"])
+
+    def test_a_stuck_recording_is_found(self):
+        def boxes(*times):
+            return ",".join(f"drawbox=x=10:y={20 + 70 * n}:w=160:h=50:color=white:t=fill:enable='gte(t,{at})'" for n, at in enumerate(times))
+        for old, new in zip(self.clip("old", 30, boxes(10, 24, 28)), self.clip("new", 30, boxes(10))):
+            with self.subTest(new=new.name):
+                self.assertIn("frozen", [problem["id"] for problem in self.check(old, new)["new_problems"]])
+
+    def test_pictures_come_from_the_right_scene(self):
+        # Every scene has its own shade. The new video has one more, 8 to 12 seconds in.
+        shades = [40, 90, 140, 190]
+
+        def scenes(shades):
+            return ",".join(f"drawbox=color=0x{shade:02x}{shade:02x}{shade:02x}:t=fill:enable='gte(t,{4 * n - 0.01})'"
+                            for n, shade in enumerate(shades))
+        olds = [measure.measure(path) for path in self.clip("old", 16, scenes(shades))]
+        news = [measure.measure(path) for path in self.clip("new", 20, scenes([*shades[:2], 240, *shades[2:]]))]
+        for old in olds:
+            for new in news:
+                with self.subTest(old=old["late"], new=new["late"]):
+                    scene = SceneMoment("added", None, 10 + new["late"], 1.0, None, False, None, None, 10 + new["late"])
+                    (_, after), = pictures.grab_both(old, new, [pictures.shown_at(pictures.Moment(scene.new_at, "", scene=scene), old, new)],
+                                                     (18, 32)).values()
+                    self.assertAlmostEqual(240, after[0][0], delta=4)
+                    # What is at 14 seconds in the new video was at 10 in the old one. The scenes say so in times of the file.
+                    found = mock.Mock(**{"covers.return_value": True, "old_time.side_effect": lambda at: at - 4 - new["late"] + old["late"]})
+                    moment, = pictures.placed([pictures.Moment(14.0, "")], found, old, new)
+                    (before, after), = pictures.grab_both(old, new, [pictures.shown_at(moment, old, new)], (18, 32)).values()
+                    self.assertAlmostEqual(before[0][0], after[0][0], delta=4)
 
 
 class FrozenPartAndAnotherChange(unittest.TestCase):

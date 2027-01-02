@@ -8,6 +8,7 @@ from typing import NamedTuple, Optional
 
 from .compare import other_picture_length, size_of
 from .decode import BLOCKS, COLOUR, GRAY, THUMB_SIZE, THUMBS, play, temporary_folder
+from .measure import from_file
 from .scene_align import Moment as SceneMoment
 from .tools import LOCAL_AND_PIPE, LOCAL_ONLY, NUMBER, helpers, results, run
 from .words import clock, span
@@ -106,19 +107,20 @@ def scene_moments(found):
             for number, scene in enumerate(found.moments, 1)]
 
 
-def placed(moments, found):
+def placed(moments, found, old, new):
     """Work out where the moments are in the old video, whose scenes are at other times.
 
-    `found` is an Alignment, or None if the scenes could not be lined up.
+    `found` is an Alignment, or None if the scenes could not be lined up. It counts from the start of the file.
     """
     def place(moment):
-        if not found or not found.covers(moment.at):
+        at = from_file(new, moment.at)
+        if not found or not found.covers(at):
             return moment._replace(sure=False)
-        was = found.old_time(moment.at)
-        guess = found.guess(moment.at) if was is None else None
+        was = found.old_time(at)
+        guess = found.guess(at) if was is None else None
         if guess is not None:
-            return moment._replace(ahead=guess - moment.at, sure=False)
-        return moment._replace(ahead=None if was is None else was - moment.at)
+            return moment._replace(ahead=guess - from_file(old, moment.at), sure=False)
+        return moment._replace(ahead=None if was is None else was - from_file(old, moment.at))
     return [place(moment) for moment in moments]
 
 
@@ -172,6 +174,13 @@ def grab(video, at, *sizes):
         files = [folder / str(number) for number in range(len(sizes))]
         frames = [file.read_bytes() if file.exists() else b"" for file in files]
     return [frame if len(frame) == width * height * 3 else None for frame, (width, height) in zip(frames, sizes)]
+
+
+def shown_at(moment, old, new):
+    """Like moment.places, but always counted from the first picture, as grab() wants it. Scenes count from the start of the file."""
+    if not moment.scene:
+        return moment.places
+    return tuple(None if at is None else max(0.0, at - from_file(video or {}, 0)) for video, at in zip((old, new), moment.places))
 
 
 def grab_both(old, new, places, *sizes):

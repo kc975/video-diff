@@ -766,7 +766,7 @@ def check(video):
             if not held and not longer_sound:
                 missing = missing_stills(video, stream, video_seconds, None) or ["end"]
                 whole = "FAIL", f"no picture at: {', '.join(missing)}"
-    alone = round(seconds - video_seconds, 2) if audio and stops is None else 0  # sound with no picture
+    alone = round(seconds - late - video_seconds, 2) if audio and stops is None else 0  # sound with no picture
 
     results = [
         ("size", "Size", "INFO", f"{width}x{height}", {}),
