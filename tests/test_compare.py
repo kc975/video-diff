@@ -439,6 +439,20 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual([], pictures.biggest_changes(old, slide("again", crf="35")))
         self.assertEqual([], pictures.biggest_changes(old, slide("blink", mark + "'between(t,2,2.4)'")), "on one picture only")
 
+    def test_a_frozen_part_is_not_searched_for_small_changes(self):
+        """Nearly every pixel can differ there, and looking for groups in all of them made a long video look stuck."""
+        def clip(name, filters):
+            path = self.work / f"held-{name}.mp4"
+            subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-y", "-f", "lavfi", "-i", "color=black:s=360x640:r=30:d=6",
+                            "-vf", filters, "-c:v", "libx264", "-preset", "veryfast", str(path)], check=True, timeout=60)
+            return measure.measure(path)
+
+        old, new = clip("old", "null"), clip("new", "drawbox=color=white:t=fill:enable='between(t,1,4.9)'")
+        with mock.patch.object(pictures, "biggest_group", wraps=pictures.biggest_group) as searched:
+            self.assertEqual([], pictures.biggest_changes(old, new, known=[(0.5, 5.5)]))
+        self.assertGreater(searched.call_count, 0)
+        self.assertEqual(0, max(call.args[0].count(b"\xff") for call in searched.call_args_list))
+
     def titled(self, name, colour, *words, seconds=6):
         """A dark video with a small title in this colour from 0:02 to 0:04, over a moving picture with strong colours."""
         path = self.work / f"title-{name}.mp4"

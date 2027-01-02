@@ -318,8 +318,8 @@ def biggest_changes(old, new, frames=None, known=()):
             changed = soft_changes(*small("blocks", BLOCKS))
             ranking = sorted((at for at in changed if changed[at] >= SOFT_SHARE and not explained(at)), key=lambda at: (-changed[at], at))
         if not ranking:  # still nothing, so look for a small change that stays put
-            changed = small_changes(*gray, Path(folder, "small.y4m"))
-            ranking = sorted((at for at in changed if changed[at] >= SMALL_SHARE and not explained(at)), key=lambda at: (-changed[at], at))
+            changed = small_changes(*gray, Path(folder, "small.y4m"), explained)
+            ranking = sorted((at for at in changed if changed[at] >= SMALL_SHARE), key=lambda at: (-changed[at], at))
         if not ranking:
             return []
         moving = results([pool.submit(movement, video) for video in gray])
@@ -372,22 +372,25 @@ def clear_changes(old, new):
     return shares(blend(f"[a][b]{DIFFERENCE},{COUNT}", (old, new)))
 
 
-def small_changes(old, new, masks):
+def small_changes(old, new, masks, skip=lambda at: False):
     """{time: share of the picture in the biggest close group of pixels that differ then and half a second before}.
 
     Saving a video again can leave single pixels like that along sharp edges, but not a group of them. `masks` is a file to use.
+    `skip` says which times to leave out. In a frozen part nearly every pixel can differ, and looking for groups there takes minutes.
     """
     # Renumber the pictures, so ffmpeg writes each one exactly once. The option for that has another name in older versions.
     clear = f"lut=y='255*gt(val,{CHANGED_PIXEL})',tblend=all_mode=darken,settb=1/25,setpts=N,fps=25"
     blend(f"[a][b]{DIFFERENCE},{clear}", (old, new), "-y", "-r", "25", "-f", "yuv4mpegpipe", "-pix_fmt", "gray", str(masks))
-    found = {}
+    found, at = {}, 0
     if not masks.exists():
         return found
     with masks.open("rb") as file:
         size = re.match(rb"YUV4MPEG2 W(\d+) H(\d+)", file.readline())  # nothing at all for a video under a second
         while size and file.readline():  # "FRAME", then the picture. The first one is half a second in
             width, height = map(int, size.groups())
-            found[(len(found) + 1) / 2] = biggest_group(file.read(width * height), width) / (width * height)
+            at, mask = at + 0.5, file.read(width * height)
+            if not skip(at):
+                found[at] = biggest_group(mask, width) / (width * height)
     return found
 
 
