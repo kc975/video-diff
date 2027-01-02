@@ -19,6 +19,8 @@ CHANGED_COLOUR = 30    # the same two for a change of colour alone, such as cyan
 COLOUR_SHARE = 0.004
 SOFT_PIXEL = 8         # a softer change, such as a warmer colour: averaged over big blocks, re-encoding stays under this
 SOFT_SHARE = 0.05      # and it has to cover this much of the picture
+SMALL_SHARE = 0.0004   # a small change, such as one word: much less, if it is close together and stays for half a second
+NEAR = range(-2, 3)    # "close together": no more than this many pixels apart, on the 320 wide pictures that are compared
 MAX_CHANGES = 3        # scenes to show when nothing got worse but the picture changed
 MARK_UP_TO = 0.4       # only outline a change that covers less of the picture than this, or the outline says nothing
 SETTLE = 2.0           # look this many seconds either side for a moment when nothing is sliding or fading in
@@ -315,6 +317,9 @@ def biggest_changes(old, new, frames=None, known=()):
         if not ranking:  # nothing stands out, so look for a soft change over a large area
             changed = soft_changes(*small("blocks", BLOCKS))
             ranking = sorted((at for at in changed if changed[at] >= SOFT_SHARE and not explained(at)), key=lambda at: (-changed[at], at))
+        if not ranking:  # still nothing, so look for a small change that stays put
+            changed = small_changes(*gray, Path(folder, "small.y4m"))
+            ranking = sorted((at for at in changed if changed[at] >= SMALL_SHARE and not explained(at)), key=lambda at: (-changed[at], at))
         if not ranking:
             return []
         moving = results([pool.submit(movement, video) for video in gray])
@@ -341,11 +346,14 @@ def biggest_changes(old, new, frames=None, known=()):
     return sorted(picked)
 
 
-def blend(graph, sources):
-    """Run this comparison on one or two videos, see small() above, and return what it printed. They are [a] and [b]."""
+def blend(graph, sources, *output):
+    """Run this comparison on one or two videos, see small() above, and return what it printed. They are [a] and [b].
+
+    `output` is where else to send the pictures, if they are wanted.
+    """
     inputs = [word for path, _, _ in sources for word in (*LOCAL_AND_PIPE, "-i", str(path))]
     ready = "".join(f"[{number}:V:0]{filters}[{name}];" for number, ((_, filters, _), name) in enumerate(zip(sources, "ab")))
-    return run(["ffmpeg", "-v", "error", "-nostdin", *inputs, "-filter_complex", ready + graph, "-f", "null", "-"],
+    return run(["ffmpeg", "-v", "error", "-nostdin", *inputs, "-filter_complex", ready + graph, *(output or ("-f", "null", "-"))],
                seconds=max(seconds for _, _, seconds in sources)).stdout
 
 
@@ -362,6 +370,39 @@ COUNT = f"lut=y='255*gt(val,{CHANGED_PIXEL})',signalstats,metadata=print:key=lav
 def clear_changes(old, new):
     """How much of the picture is clearly different in the other video."""
     return shares(blend(f"[a][b]{DIFFERENCE},{COUNT}", (old, new)))
+
+
+def small_changes(old, new, masks):
+    """{time: share of the picture in the biggest close group of pixels that differ then and half a second before}.
+
+    Saving a video again can leave single pixels like that along sharp edges, but not a group of them. `masks` is a file to use.
+    """
+    # Renumber the pictures, so ffmpeg writes each one exactly once. The option for that has another name in older versions.
+    clear = f"lut=y='255*gt(val,{CHANGED_PIXEL})',tblend=all_mode=darken,settb=1/25,setpts=N,fps=25"
+    blend(f"[a][b]{DIFFERENCE},{clear}", (old, new), "-y", "-r", "25", "-f", "yuv4mpegpipe", "-pix_fmt", "gray", str(masks))
+    found = {}
+    if not masks.exists():
+        return found
+    with masks.open("rb") as file:
+        size = re.match(rb"YUV4MPEG2 W(\d+) H(\d+)", file.readline())  # nothing at all for a video under a second
+        while size and file.readline():  # "FRAME", then the picture. The first one is half a second in
+            width, height = map(int, size.groups())
+            found[(len(found) + 1) / 2] = biggest_group(file.read(width * height), width) / (width * height)
+    return found
+
+
+def biggest_group(mask, width):
+    """The number of pixels in the largest group of marked ones that are close together."""
+    left = {divmod(spot.start(), width) for spot in re.finditer(b"\xff", mask)}
+    biggest = 0
+    while left:
+        group = [left.pop()]
+        for row, column in group:  # the group grows while this walks through it
+            near = left.intersection((row + down, column + across) for down in NEAR for across in NEAR)
+            left -= near
+            group += near
+        biggest = max(biggest, len(group))
+    return biggest
 
 
 def movement(source):

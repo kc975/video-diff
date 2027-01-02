@@ -241,7 +241,7 @@ class TinyNumbers(unittest.TestCase):
 
     def test_unchanged_picture(self):
         with self.with_output("frame:0 pts:0 pts_time:0.5\nlavfi.signalstats.YAVG=3.5e-05\n", pictures) as ran, \
-                mock.patch.object(pictures, "grab") as grab:
+                mock.patch.object(pictures, "small_changes", return_value={}), mock.patch.object(pictures, "grab") as grab:
             self.assertEqual(pictures.biggest_changes(self.VIDEO, self.VIDEO), [])
         grab.assert_not_called()
         self.assertEqual(ran.call_count, 3, "a look at brightness, colour and soft changes, then it should stop")
@@ -421,6 +421,23 @@ class EndToEnd(unittest.TestCase):
         self.assertRegex(comment, r"at 0:0[23]")
         with mock.patch.object(pictures, "SOFT_SHARE", 2):  # without the soft check this change would be missed
             self.assertIn("Nothing got worse", self.check(self.video("good"), warmer)[1])
+
+    def test_a_change_as_small_as_one_word_is_found_if_it_stays(self):
+        """A mark that covers 0.07% of the picture, like one new word on a slide."""
+        def slide(name, filters="null", crf="23"):
+            path = self.work / f"slide-{name}.mp4"
+            subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-y", "-f", "lavfi", "-i", "color=0x101428:s=360x640:r=30:d=6",
+                            "-vf", filters, "-c:v", "libx264", "-preset", "veryfast", "-crf", crf, str(path)],
+                           check=True, timeout=60)
+            return measure.measure(path)
+
+        mark = "drawbox=x=100:y=300:w=16:h=10:color=white:t=fill:enable="
+        old, new = slide("old"), slide("new", mark + "'between(t,2,3.9)'")
+        found = pictures.biggest_changes(old, new)
+        self.assertEqual(1, len(found))
+        self.assertTrue(2 <= found[0] < 4, found)
+        self.assertEqual([], pictures.biggest_changes(old, slide("again", crf="35")))
+        self.assertEqual([], pictures.biggest_changes(old, slide("blink", mark + "'between(t,2,2.4)'")), "on one picture only")
 
     def titled(self, name, colour, *words, seconds=6):
         """A dark video with a small title in this colour from 0:02 to 0:04, over a moving picture with strong colours."""

@@ -316,7 +316,7 @@ jobs:
 
 ## Honest limits
 
-- **It finds technical breakage, not wrong content.** A wrong caption, the wrong clip or text that runs off the screen passes. When the picture changed you get before/after pictures from up to three scenes, and you have to look at them. Small changes, such as a line of small text, may be missed. So "Nothing got worse" does not prove that nothing changed.
+- **It finds technical breakage, not wrong content.** A wrong caption, the wrong clip or text that runs off the screen passes. When the picture changed you get before/after pictures from up to three scenes, and you have to look at them. One changed word on a slide is usually noticed if the length stayed the same. One changed digit, or a small caption, can be missed. So "Nothing got worse" does not prove that nothing changed.
 - **It hears that the sound is different, not whether it is right.** So other music never fails the check. It compares how the sound is spread from low to high, not words or tunes:
   - **False alarms:** none in 1,238 tries with 146 sounds (music, voices, ringtones and noise), each saved again in 7 to 15 ways, such as AAC, MP3, Opus and one channel. The limits were adjusted on 27 of those sounds, and the other 119 were new to it. Strong effects, such as a lot of extra bass or squeezing loud and quiet parts together, can count as other sound.
   - **Music that repeats:** the delay it names can be off by a whole repeat. In one test, sound that came 0.4s late was reported as 1.4s late.
