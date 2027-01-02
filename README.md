@@ -194,7 +194,7 @@ jobs:
     permissions:
       contents: write # saves the pictures on a branch of their own
       pull-requests: write # leaves the comment
-    uses: kc975/video-diff/.github/workflows/check.yml@56d89df1f04fe54b534b2839ba58b0519419d8b1 # 0.2.0
+    uses: kc975/video-diff/.github/workflows/check.yml@70d729ec384566f586b4791d193c61a23142039a # 0.2.0
     with:
       render: npx --yes hyperframes@0.10.74 render . -o out/video.mp4 --quality draft --workers 1 --strict
       video: out/video.mp4
@@ -220,7 +220,7 @@ jobs:
     permissions:
       contents: write # saves the pictures on a branch of their own
       pull-requests: write # leaves the comment
-    uses: kc975/video-diff/.github/workflows/check.yml@56d89df1f04fe54b534b2839ba58b0519419d8b1 # 0.2.0
+    uses: kc975/video-diff/.github/workflows/check.yml@70d729ec384566f586b4791d193c61a23142039a # 0.2.0
     with:
       setup: npm ci
       render: npx remotion render MyComp out/video.mp4 --concurrency=1
@@ -247,7 +247,7 @@ jobs:
     permissions:
       contents: write # saves the pictures on a branch of their own
       pull-requests: write # leaves the comment
-    uses: kc975/video-diff/.github/workflows/check.yml@56d89df1f04fe54b534b2839ba58b0519419d8b1 # 0.2.0
+    uses: kc975/video-diff/.github/workflows/check.yml@70d729ec384566f586b4791d193c61a23142039a # 0.2.0
     with:
       folder: remotion-composer
       setup: npm ci
@@ -273,7 +273,7 @@ jobs:
     permissions:
       contents: write # saves the pictures on a branch of their own
       pull-requests: write # leaves the comment
-    uses: kc975/video-diff/.github/workflows/check.yml@56d89df1f04fe54b534b2839ba58b0519419d8b1 # 0.2.0
+    uses: kc975/video-diff/.github/workflows/check.yml@70d729ec384566f586b4791d193c61a23142039a # 0.2.0
     with:
       setup: |
         sudo apt-get update
@@ -347,6 +347,7 @@ jobs:
 - **The limits were tuned on vertical videos.** Other shapes work, because the old video is the standard, but they were tested less.
 - **Meant to change the shape?** Going from wide to vertical, for example, fails the check once.
 - **A dark design can still get a false warning** that a scene went almost black. If the length changed too, that warning only comes if at least a quarter of the old picture was brighter than black at that time. So a dark scene that lost most of its text in a video that also got longer or shorter is only shown as a changed scene. If all of it is gone, the scene is black, and that fails.
+- **How it did on camera footage and screen recordings:** 20 videos, each saved again in 8 ways (160 copies), gave 2 wrong answers: one false frozen picture, and one "looks different" on a copy with a small glitch. Of 82 edits in 8 of them, it noticed 80. It missed a small price where only two digits changed, and quiet sound that came 0.4 seconds later. Some limits were adjusted on these same videos, so expect a little worse on yours.
 - **How it did on real projects** (measured before the checks for brief pictures, several frozen shots and black endings were added):
   - **Ordinary changes:** we ran it on 168 before/after pairs from real commits in public projects. In 79 of them the video really changed. It blocked one good change (a deliberate switch from wide to vertical) and gave two warnings, both right, about a bigger size. Version 0.1.0 also gave two false alarms on dark designs. The rule that stops them was written with those two in mind.
   - **Mistakes in those changes:** three of the commits had a real mistake, such as cut-off text. It did not name any of them, but its pictures show all three.
