@@ -411,8 +411,8 @@ footer { padding-block: 24px 48px; color: var(--soft); font-size: 14.5px } foote
     ]
   },
   <span class="name">"audio"</span>: {
-    <span class="name">"compared"</span>: <span class="other">false</span>,
-    <span class="name">"why"</span>: <span class="words">"the length changed"</span>,
+    <span class="name">"compared"</span>: <span class="other">true</span>,
+    <span class="name">"why"</span>: <span class="words">""</span>,
     <span class="name">"changed"</span>: <span class="other">false</span>,
     <span class="name">"old_lufs"</span>: -<span class="other">16.7</span>,
     <span class="name">"new_lufs"</span>: -<span class="other">16.7</span>,
@@ -507,7 +507,7 @@ permissions: {}
 jobs:
   video:
     permissions: { contents: write, pull-requests: write }
-    uses: kc975/video-diff/.github/workflows/check.yml@c940c9ce5eadd92f416f1a7d023fc74fa53a3b4f
+    uses: kc975/video-diff/.github/workflows/check.yml@6bbeeeafd9d54b671097f9517cc588e0cb8ad1b4
     with:
       render: npm ci &amp;&amp; npx remotion render MyComp out/video.mp4
       video: out/video.mp4</code></pre><button>Copy</button></div>
